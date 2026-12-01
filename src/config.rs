@@ -19,6 +19,9 @@ pub enum ScreenshotTarget {
     Chats,
     Search,
     Reply,
+    /// A message's context menu (quick reactions + actions), on an outgoing
+    /// message at the right edge of the chat.
+    MessageMenu,
     Emoji,
     Media,
     ApiSetup,
@@ -63,6 +66,7 @@ impl ScreenshotTarget {
             "chats" => Self::Chats,
             "search" => Self::Search,
             "reply" => Self::Reply,
+            "message-menu" => Self::MessageMenu,
             "emoji" => Self::Emoji,
             "media" => Self::Media,
             "api-setup" => Self::ApiSetup,
