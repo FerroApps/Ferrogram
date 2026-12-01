@@ -128,6 +128,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let card = container(card)
         .padding(20)
         .width(440)
-        .style(theme::elevated(p));
+        .style(theme::popup(p));
     modal(card, Message::Ui(Ui::CloseSettings))
 }

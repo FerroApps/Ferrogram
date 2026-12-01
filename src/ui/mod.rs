@@ -52,7 +52,7 @@ fn main_view(app: &App) -> Element<'_, Message> {
             container(
                 container(text(toast.clone()).size(13).color(p.text_primary))
                     .padding([8, 14])
-                    .style(theme::elevated(p)),
+                    .style(theme::popup(p)),
             )
             .align_bottom(Length::Fill)
             .center_x(Length::Fill)

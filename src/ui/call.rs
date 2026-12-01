@@ -152,7 +152,7 @@ fn device_menu(app: &App) -> Element<'_, Message> {
     )
     .max_height(200)
     .padding(8)
-    .style(theme::elevated(p))
+    .style(theme::popup(p))
     .into()
 }
 
@@ -182,7 +182,7 @@ pub fn panel(app: &App) -> Option<Element<'_, Message>> {
                 )
                 .max_width(240)
                 .padding(8)
-                .style(theme::elevated(p)),
+                .style(theme::popup(p)),
                 tooltip::Position::Bottom,
             )
             .into()
