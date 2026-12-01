@@ -214,7 +214,7 @@ pub fn header_menu(app: &App) -> Option<Element<'_, Message>> {
     let card = container(items)
         .padding(4)
         .width(MENU_WIDTH)
-        .style(theme::elevated(p));
+        .style(theme::popup(p));
     Some(opaque(
         mouse_area(
             container(opaque(card))
@@ -277,7 +277,7 @@ pub fn confirm_dialog(app: &App) -> Option<Element<'_, Message>> {
     let card = container(body)
         .padding(20)
         .width(380)
-        .style(theme::elevated(p));
+        .style(theme::popup(p));
     Some(modal(card, Message::Ui(Ui::ConfirmCancel)))
 }
 
@@ -385,7 +385,7 @@ pub fn from_picker<'a>(
     .padding(6)
     .width(300)
     .max_height(340)
-    .style(theme::elevated(p));
+    .style(theme::popup(p));
     Some(
         container(opaque(card))
             .width(Length::Fill)
