@@ -3,7 +3,7 @@
 //! default "Night" theme by eye; no Telegram assets are used.
 
 use iced::widget::{button, container, scrollable, svg, text_input};
-use iced::{Background, Border, Color, Font, Shadow, Theme, Vector, border, font};
+use iced::{Background, Border, Color, Font, Shadow, Theme, border, font};
 
 /// Bundled Noto Color Emoji (CBDT, SIL OFL 1.1) so emoji render in colour with
 /// no system font installed. Same family name as the system package.
@@ -281,19 +281,15 @@ pub fn round_button(bg: Color) -> impl Fn(&Theme, button::Status) -> button::Sty
 }
 
 /// The call card.
-pub fn call_card(_p: Palette) -> impl Fn(&Theme) -> container::Style {
+pub fn call_card(p: Palette) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(CALL_BG)),
         border: Border {
             radius: 12.0.into(),
-            width: 0.0,
-            color: Color::TRANSPARENT,
+            width: POPUP_BORDER,
+            color: p.border,
         },
-        shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.5),
-            offset: Vector::new(0.0, 4.0),
-            blur_radius: 18.0,
-        },
+        // No shadow: see `popup`.
         ..container::Style::default()
     }
 }
@@ -391,19 +387,56 @@ pub fn bubble(
     }
 }
 
-pub fn elevated(p: Palette) -> impl Fn(&Theme) -> container::Style {
+/// Corner radius of floating popups (menus, emoji panel, dialogs, toasts).
+pub const POPUP_RADIUS: f32 = 10.0;
+/// Width of the hairline border that separates a popup from what is under it.
+pub const POPUP_BORDER: f32 = 1.0;
+/// Inner padding of a menu popup (between its border and the items).
+pub const MENU_PADDING: f32 = 4.0;
+/// Narrowest message context menu; the reaction strip can widen it.
+pub const MESSAGE_MENU_MIN_WIDTH: f32 = 240.0;
+/// A quick-reaction slot (square) in the message menu and its emoji size.
+pub const REACTION_SLOT: f32 = 34.0;
+pub const REACTION_EMOJI: f32 = 20.0;
+pub const REACTION_SPACING: f32 = 2.0;
+
+/// Width of a strip of `n` quick-reaction slots.
+pub fn reaction_strip_width(n: usize) -> f32 {
+    let n = n as f32;
+    n * REACTION_SLOT + (n - 1.0).max(0.0) * REACTION_SPACING
+}
+
+/// Width of the message context menu holding a strip of `n` reactions:
+/// wide enough for every emoji plus the menu padding and border, never
+/// narrower than `MESSAGE_MENU_MIN_WIDTH`.
+pub fn message_menu_width(n: usize) -> f32 {
+    (reaction_strip_width(n) + 2.0 * (MENU_PADDING + POPUP_BORDER)).max(MESSAGE_MENU_MIN_WIDTH)
+}
+
+/// A floating popup (menus, emoji panel, dialogs, toasts, tooltips): flat
+/// background, 1 px border, rounded corners, and deliberately NO shadow.
+/// iced 0.14's tiny-skia renderer draws a blurred `Shadow` outside the
+/// damage clip but only damages the quad itself, so the shadow is blended
+/// again on every partial redraw (hovering an item): it piles up into a
+/// solid black band around the popup and leaves halos behind.
+/// `theme::tests::no_blurred_shadows` guards it.
+pub fn popup(p: Palette) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(p.bg_elevated)),
         border: Border {
-            radius: 10.0.into(),
-            width: 1.0,
+            radius: POPUP_RADIUS.into(),
+            width: POPUP_BORDER,
             color: p.border,
         },
-        shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
-            offset: Vector::new(0.0, 3.0),
-            blur_radius: 12.0,
-        },
+        ..container::Style::default()
+    }
+}
+
+/// A hairline divider inside a popup (between the reaction strip and the
+/// menu items).
+pub fn popup_divider(p: Palette) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(p.bg_hover)),
         ..container::Style::default()
     }
 }
@@ -669,5 +702,58 @@ pub fn secondary_button(p: Palette) -> impl Fn(&Theme, button::Status) -> button
         },
         shadow: Shadow::default(),
         snap: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// iced 0.14 + tiny-skia draws a blurred shadow outside the damage clip
+    /// and never repaints its halo: popups grew a black band and smeared
+    /// over their surroundings on hover (see `popup`). Never set one.
+    #[test]
+    fn no_blurred_shadows() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = e.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let needle = concat!("blur", "_radius");
+        let offenders: Vec<_> = files
+            .iter()
+            .filter(|f| std::fs::read_to_string(f).unwrap().contains(needle))
+            .collect();
+        assert!(offenders.is_empty(), "blurred shadows in {offenders:?}");
+    }
+
+    #[test]
+    fn popups_are_flat_with_a_border() {
+        for p in [NIGHT, DAY] {
+            for style in [popup(p)(&Theme::Dark), call_card(p)(&Theme::Dark)] {
+                assert_eq!(style.shadow, Shadow::default());
+                assert_eq!(style.border.width, POPUP_BORDER);
+            }
+        }
+    }
+
+    #[test]
+    fn message_menu_fits_every_quick_reaction() {
+        let n = crate::ui::chat::QUICK_REACTIONS.len();
+        let inner = message_menu_width(n) - 2.0 * (MENU_PADDING + POPUP_BORDER);
+        assert!(inner >= reaction_strip_width(n));
+        // A slot must hold the emoji glyph (Noto Color Emoji advances ~1.25 em).
+        const { assert!(REACTION_SLOT >= REACTION_EMOJI * 1.25 + 4.0) };
+        assert_eq!(message_menu_width(1), MESSAGE_MENU_MIN_WIDTH);
     }
 }

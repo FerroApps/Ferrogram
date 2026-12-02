@@ -85,6 +85,10 @@ pub fn script(config: &Config) -> Task<Message> {
             ),
             (1000, ui(Ui::MessageMenu(Some(145)))),
         ],
+        ScreenshotTarget::MessageMenu => vec![
+            (400, ui(Ui::SelectChat(ALICE))),
+            (900, ui(Ui::MessageMenu(Some(147)))),
+        ],
         ScreenshotTarget::Emoji => vec![
             (400, ui(Ui::SelectChat(crate::mock::EMOJI_GROUP))),
             (

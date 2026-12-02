@@ -9,6 +9,7 @@ Unofficial; never ship Telegram assets.
 - `cargo fmt --check` · `cargo clippy --all-targets -- -D warnings` · `dbus-run-session -- cargo test` (the tray test needs a bus; it skips without one)
 - `cargo run -- --mock` runs on fake data (code 12345 + password hunter2).
 - Screenshot: `ICED_BACKEND=tiny-skia xvfb-run -a -s "-screen 0 1280x800x24" ./target/debug/ferrogram --mock --screenshot <screen> out.png`
+  (screens: `src/config.rs` `ScreenshotTarget::parse`; the message context menu is `message-menu`).
 - Shared machine: `export CARGO_BUILD_JOBS=2`.
 - `ferrogram --version` (built-in creds?), `--api-setup`, `--install-desktop-entry`.
 
@@ -68,6 +69,10 @@ a `v*` tag push also releases.
   pointer shape leak to the widgets below. Build `svg`/`image` handles once, never in `view()`.
 - Folder/clipboard/info-panel logic: pure reducers in `app/folders.rs`, `app/info.rs`,
   `clipboard.rs`; TL only in `net/types.rs`. Thumbnails are bounded (`app::info` consts).
+- Never set a blurred `Shadow`: iced 0.14 tiny-skia draws it outside the damage clip and only damages
+  the quad, so popups grew a solid black band and left halos on hover. Popups use `theme::popup`
+  (flat, 1 px border); `theme::tests::no_blurred_shadows` guards it. The message menu is sized from
+  its reaction strip (`theme::message_menu_width`, fixed `REACTION_SLOT`s): never a hard-coded width.
 - Containers holding a `Fill` row still need `.width(Fill)` or their background shrinks.
 - `Dialog::peer_ref()` in grammers unwraps; use `peer().to_ref().await` instead.
 - Credentials: override (keyring `api-hash` + config.ini `api_id`) → env → embedded. Never commit real values.

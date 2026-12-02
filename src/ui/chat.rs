@@ -609,15 +609,36 @@ fn media_view<'a>(app: &'a App, msg: &'a ChatMessage, media: &'a Media) -> Eleme
 fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> {
     let t = &app.theme;
     let (p, m) = (t.palette, t.metrics);
-    let mut reactions = row![].spacing(2);
+    // Fixed square slots, so the strip's width is known up front and the
+    // card is sized to hold all of them (`theme::message_menu_width`).
+    let mut reactions = row![].spacing(theme::REACTION_SPACING);
     for e in QUICK_REACTIONS {
         reactions = reactions.push(
-            button(text(e).size(20).font(EMOJI_FONT))
-                .padding([4, 6])
-                .on_press(Message::Ui(Ui::React(msg.id, e.to_owned())))
-                .style(theme::icon_button(p, true)),
+            button(
+                container(emoji_plain(
+                    e.to_owned(),
+                    theme::REACTION_EMOJI,
+                    p.text_primary,
+                ))
+                .center(Length::Fill),
+            )
+            .width(theme::REACTION_SLOT)
+            .height(theme::REACTION_SLOT)
+            .padding(0)
+            .on_press(Message::Ui(Ui::React(msg.id, e.to_owned())))
+            .style(theme::icon_button(p, true)),
         );
     }
+    // If the chat pane is ever narrower than the card, the strip scrolls
+    // sideways inside it instead of spilling over the border.
+    let strip = scrollable(reactions)
+        .direction(scrollable::Direction::Horizontal(
+            scrollable::Scrollbar::new().width(0).scroller_width(0),
+        ))
+        .width(Length::Fill);
+    let divider = container(Space::new().width(Length::Fill).height(theme::POPUP_BORDER))
+        .width(Length::Fill)
+        .style(theme::popup_divider(p));
     let item = |i: Icon, label: &'static str, msg: Message, danger: bool| {
         button(
             row![
@@ -633,7 +654,8 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> 
         .style(theme::menu_item(p, danger))
     };
     let mut items = column![
-        container(reactions).padding([4, 4]),
+        strip,
+        container(divider).padding([theme::MENU_PADDING, 0.0]),
         item(
             Icon::Reply,
             tr("Reply"),
@@ -681,9 +703,9 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> 
         true,
     ));
     let card = container(items)
-        .width(300)
-        .padding(4)
-        .style(theme::elevated(p));
+        .width(theme::message_menu_width(QUICK_REACTIONS.len()))
+        .padding(theme::MENU_PADDING)
+        .style(theme::popup(p));
     let r = if msg.outgoing {
         row![
             Space::new().width(Length::Fill),
@@ -715,7 +737,7 @@ fn emoji_panel(app: &App) -> Element<'_, Message> {
         }
         grid = grid.push(r);
     }
-    container(opaque(container(grid).padding(8).style(theme::elevated(p))))
+    container(opaque(container(grid).padding(8).style(theme::popup(p))))
         .align_right(Length::Fill)
         .align_bottom(Length::Fill)
         .padding(10)

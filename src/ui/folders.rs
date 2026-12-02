@@ -123,7 +123,7 @@ pub fn manager(app: &App) -> Element<'_, Message> {
     .padding(20)
     .width(460)
     .max_height(620)
-    .style(theme::elevated(p));
+    .style(theme::popup(p));
     modal(card, Message::Ui(Ui::CloseFolders))
 }
 
@@ -289,7 +289,7 @@ pub fn editor(app: &App) -> Option<Element<'_, Message>> {
     .padding(20)
     .width(480)
     .max_height(700)
-    .style(theme::elevated(p));
+    .style(theme::popup(p));
     Some(modal(card, Message::Ui(Ui::FolderEditorClose)))
 }
 
@@ -351,6 +351,6 @@ fn picker<'a>(app: &'a App, ed: &'a FolderEditor, which: Picker) -> Element<'a, 
     )
     .padding(20)
     .width(480)
-    .style(theme::elevated(p));
+    .style(theme::popup(p));
     modal(card, Message::Ui(Ui::FolderPick(None)))
 }

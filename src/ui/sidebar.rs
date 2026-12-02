@@ -170,7 +170,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         )
         .padding(10)
         .width(Length::Fill)
-        .style(theme::elevated(p))
+        .style(theme::popup(p))
         .into()
     } else {
         Space::new().height(0).into()
@@ -282,7 +282,7 @@ fn folder_strip(app: &App) -> Element<'_, Message> {
             )
             .padding(4)
             .width(Length::Fill)
-            .style(theme::elevated(p)),
+            .style(theme::popup(p)),
         );
     }
     col.into()
@@ -349,7 +349,7 @@ fn chat_entry<'a>(app: &'a App, c: &'a Chat) -> Element<'a, Message> {
         container(items)
             .padding(4)
             .width(Length::Fill)
-            .style(theme::elevated(p))
+            .style(theme::popup(p))
     ]
     .into()
 }
