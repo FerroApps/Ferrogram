@@ -72,6 +72,11 @@ fn main() -> iced::Result {
         };
     }
     let config = Config::from_env(&args);
+    // Mock runs take the language from the environment only (`FERRO_LANG`,
+    // then the locale); the stored choice is applied by `App::boot`.
+    if config.mock {
+        ferrogram::i18n::set_lang(ferrogram::i18n::system_lang());
+    }
     ferrogram::logging::init((!config.mock).then(|| config.log_path()).as_deref());
     tracing::info!(
         mock = config.mock,
