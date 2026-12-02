@@ -2,6 +2,7 @@
 //! clear history, delete/leave, block), message selection. Pure state lives
 //! in `chatmenu.rs`; this file turns it into `Task`s.
 
+use crate::i18n::tr;
 use std::time::Duration;
 
 use iced::widget::{Id, operation};
@@ -378,7 +379,7 @@ impl App {
                 warn!(error = %e, "could not load group members");
                 // The picker closes; the user can open it again to retry.
                 s.from_open = false;
-                self.toast("Could not load the members.".into())
+                self.toast(tr("Could not load the members.").into())
             }
         }
     }
@@ -421,7 +422,7 @@ impl App {
 
     fn run_confirmed(&mut self, action: Confirm) -> Task<Message> {
         let Some(api) = self.api.clone() else {
-            return self.toast("Not connected.".into());
+            return self.toast(tr("Not connected.").into());
         };
         match action.clone() {
             Confirm::ClearHistory { chat, revoke } => Task::perform(
@@ -501,7 +502,7 @@ impl App {
                 }
                 Task::batch([
                     self.store_bg(move |s| s.clear_chat(chat)),
-                    self.toast("History cleared.".into()),
+                    self.toast(tr("History cleared.").into()),
                 ])
             }
             Confirm::DeleteChat { .. } | Confirm::Leave { .. } => {
@@ -531,9 +532,9 @@ impl App {
         match result {
             Ok(()) => self.toast(
                 if blocked {
-                    "User blocked."
+                    tr("User blocked.")
                 } else {
-                    "User unblocked."
+                    tr("User unblocked.")
                 }
                 .into(),
             ),

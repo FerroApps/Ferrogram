@@ -9,6 +9,7 @@ use super::theme::{self, FONT_SEMIBOLD};
 use super::widgets::icon;
 use crate::app::{App, Message, Ui};
 use crate::config::APP_NAME;
+use crate::i18n::{tr, trf};
 use crate::update::state::{Action, Banner, Phase};
 
 fn ui(u: Ui) -> Message {
@@ -39,54 +40,77 @@ pub fn banner(app: &App) -> Option<Element<'_, Message>> {
             version,
             action: how,
         } => {
-            items = items.push(label(format!("{APP_NAME} {version} is available")));
+            items = items.push(label(trf(
+                tr("{app} {version} is available"),
+                &[("app", &APP_NAME), ("version", &version)],
+            )));
             match how {
                 Action::SelfUpdate => {
-                    items = items.push(action("Update", Ui::UpdateInstall, true));
+                    items = items.push(action(tr("Update"), Ui::UpdateInstall, true));
                 }
                 Action::Cargo(cmd) => {
                     items = items
                         .push(
-                            text(format!("Installed with cargo: run {cmd}"))
-                                .size(m.font_xs)
-                                .color(p.accent_text),
+                            text(trf(
+                                tr("Installed with cargo: run {command}"),
+                                &[("command", &cmd)],
+                            ))
+                            .size(m.font_xs)
+                            .color(p.accent_text),
                         )
-                        .push(action("Copy command", Ui::UpdateCopyCommand, true));
+                        .push(action(tr("Copy command"), Ui::UpdateCopyCommand, true));
                 }
                 Action::OpenPage => {}
             }
             items = items
-                .push(action("Release notes", Ui::UpdateReleaseNotes, false))
+                .push(action(tr("Release notes"), Ui::UpdateReleaseNotes, false))
                 .push(Space::new().width(Length::Fill))
                 .push(close);
         }
         Banner::Downloading { version, percent } => {
             items = items
                 .push(label(match percent {
-                    Some(pc) => format!("Downloading {APP_NAME} {version}… {pc}%"),
-                    None => format!("Downloading {APP_NAME} {version}…"),
+                    Some(pc) => trf(
+                        tr("Downloading {app} {version}… {percent}%"),
+                        &[("app", &APP_NAME), ("version", &version), ("percent", &pc)],
+                    ),
+                    None => trf(
+                        tr("Downloading {app} {version}…"),
+                        &[("app", &APP_NAME), ("version", &version)],
+                    ),
                 }))
                 .push(Space::new().width(Length::Fill))
-                .push(action("Cancel", Ui::UpdateCancel, false));
+                .push(action(tr("Cancel"), Ui::UpdateCancel, false));
         }
         Banner::Verifying(v) => {
-            items = items.push(label(format!("Verifying {APP_NAME} {v}…")));
+            items = items.push(label(trf(
+                tr("Verifying {app} {version}…"),
+                &[("app", &APP_NAME), ("version", &v)],
+            )));
         }
         Banner::Installing(v) => {
-            items = items.push(label(format!("Installing {APP_NAME} {v}…")));
+            items = items.push(label(trf(
+                tr("Installing {app} {version}…"),
+                &[("app", &APP_NAME), ("version", &v)],
+            )));
         }
         Banner::Installed(v) => {
             items = items
-                .push(label(format!(
-                    "{APP_NAME} {v} is installed. Restart to finish."
+                .push(label(trf(
+                    tr("{app} {version} is installed. Restart to finish."),
+                    &[("app", &APP_NAME), ("version", &v)],
                 )))
-                .push(action("Restart now", Ui::UpdateRestart, true))
-                .push(action("Later", Ui::UpdateDismiss, false));
+                .push(action(tr("Restart now"), Ui::UpdateRestart, true))
+                .push(action(tr("Later"), Ui::UpdateDismiss, false));
         }
         Banner::Failed(e) => {
             items = items
-                .push(label(format!("Update failed: {e}")))
-                .push(action("Open release page", Ui::UpdateReleaseNotes, true))
+                .push(label(trf(tr("Update failed: {error}"), &[("error", &e)])))
+                .push(action(
+                    tr("Open release page"),
+                    Ui::UpdateReleaseNotes,
+                    true,
+                ))
                 .push(Space::new().width(Length::Fill))
                 .push(close);
         }
@@ -108,7 +132,7 @@ pub fn settings_section(app: &App) -> Element<'_, Message> {
     let p = app.theme.palette;
     let m = app.theme.metrics;
     let u = &app.updater;
-    let method = u.method.as_ref().map_or("detecting…", |m| m.label());
+    let method = u.method.as_ref().map_or(tr("detecting…"), |m| m.label());
     let small_button = |label: &'static str, msg: Option<Ui>, primary: bool| {
         let b = button(text(label).size(m.font_s))
             .padding([6, 12])
@@ -123,28 +147,32 @@ pub fn settings_section(app: &App) -> Element<'_, Message> {
     let mut buttons = row![].spacing(6).align_y(Alignment::Center);
     let can_check = !u.busy() && u.network && !matches!(u.phase, Phase::Installed(_));
     buttons = buttons.push(small_button(
-        "Check for updates",
+        tr("Check for updates"),
         can_check.then_some(Ui::UpdateCheckNow),
         false,
     ));
     match &u.phase {
         Phase::Installed(_) => {
-            buttons = buttons.push(small_button("Restart now", Some(Ui::UpdateRestart), true));
+            buttons = buttons.push(small_button(
+                tr("Restart now"),
+                Some(Ui::UpdateRestart),
+                true,
+            ));
         }
         Phase::Downloading { .. } => {
-            buttons = buttons.push(small_button("Cancel", Some(Ui::UpdateCancel), false));
+            buttons = buttons.push(small_button(tr("Cancel"), Some(Ui::UpdateCancel), false));
         }
         _ if u.latest.is_some() && !u.busy() => match u.action() {
             Action::SelfUpdate => {
                 buttons = buttons.push(small_button(
-                    "Update now",
+                    tr("Update now"),
                     u.network.then_some(Ui::UpdateInstall),
                     true,
                 ));
             }
             Action::Cargo(_) => {
                 buttons = buttons.push(small_button(
-                    "Copy command",
+                    tr("Copy command"),
                     Some(Ui::UpdateCopyCommand),
                     true,
                 ));
@@ -154,7 +182,7 @@ pub fn settings_section(app: &App) -> Element<'_, Message> {
         _ => {}
     }
     buttons = buttons.push(
-        button(text("Release notes").size(m.font_s))
+        button(text(tr("Release notes")).size(m.font_s))
             .padding([6, 4])
             .on_press(ui(Ui::UpdateReleaseNotes))
             .style(theme::link_button(p)),
@@ -162,10 +190,13 @@ pub fn settings_section(app: &App) -> Element<'_, Message> {
 
     let status = u.status();
     let mut col = column![
-        text("Updates").size(m.font_m).color(p.text_primary),
-        text(format!("Version {} · {method}", u.current))
-            .size(m.font_xs)
-            .color(p.text_secondary),
+        text(tr("Updates")).size(m.font_m).color(p.text_primary),
+        text(trf(
+            tr("Version {version} · {method}"),
+            &[("version", &u.current), ("method", &method)],
+        ))
+        .size(m.font_xs)
+        .color(p.text_secondary),
     ]
     .spacing(4);
     if !status.is_empty() {
@@ -179,7 +210,7 @@ pub fn settings_section(app: &App) -> Element<'_, Message> {
     }
     col = col.push(buttons).push(
         row![
-            text("Check for updates automatically")
+            text(tr("Check for updates automatically"))
                 .size(m.font_s)
                 .color(p.text_primary)
                 .width(Length::Fill),

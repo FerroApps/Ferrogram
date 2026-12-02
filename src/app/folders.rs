@@ -175,11 +175,12 @@ pub enum FolderError {
 impl FolderError {
     pub fn message(self) -> String {
         match self {
-            Self::EmptyTitle => "Give the folder a name.".into(),
-            Self::NoChats => "Add at least one chat or chat type.".into(),
-            Self::TooManyChats => {
-                format!("A folder can hold at most {FOLDER_CHATS_MAX} chats.")
-            }
+            Self::EmptyTitle => crate::i18n::tr("Give the folder a name.").into(),
+            Self::NoChats => crate::i18n::tr("Add at least one chat or chat type.").into(),
+            Self::TooManyChats => crate::i18n::trf(
+                crate::i18n::tr("A folder can hold at most {max} chats."),
+                &[("max", &FOLDER_CHATS_MAX)],
+            ),
         }
     }
 }

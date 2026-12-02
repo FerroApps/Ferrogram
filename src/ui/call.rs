@@ -10,6 +10,7 @@ use super::widgets::{avatar_photo, emoji_text, emoji_title, icon, modal};
 use crate::app::call::{CallSession, Direction, Phase};
 use crate::app::phone::DeviceKind;
 use crate::app::{App, Message, Ui};
+use crate::i18n::{tr, trf};
 use crate::model::ChatKind;
 
 fn now() -> i64 {
@@ -21,7 +22,7 @@ fn peer_name(app: &App, s: &CallSession) -> String {
         .get(s.peer)
         .map(|c| c.title.clone())
         .or_else(|| app.user_names.get(&s.peer).cloned())
-        .unwrap_or_else(|| "Unknown".into())
+        .unwrap_or_else(|| tr("Unknown").into())
 }
 
 /// Status line; the screenshot mode pins the clock so images are stable.
@@ -91,12 +92,12 @@ fn device_section<'a>(app: &'a App, kind: DeviceKind) -> Element<'a, Message> {
         DeviceKind::Input => (
             &app.call_ui.inputs,
             app.call_ui.input.as_deref(),
-            "Microphone",
+            tr("Microphone"),
         ),
         DeviceKind::Output => (
             &app.call_ui.outputs,
             app.call_ui.output.as_deref(),
-            "Speakers",
+            tr("Speakers"),
         ),
     };
     let mut items = column![
@@ -108,7 +109,7 @@ fn device_section<'a>(app: &'a App, kind: DeviceKind) -> Element<'a, Message> {
     .spacing(2);
     if list.is_empty() {
         items = items.push(
-            text("System default")
+            text(tr("System default"))
                 .size(m.font_s)
                 .color(p.text_secondary),
         );
@@ -174,8 +175,9 @@ pub fn panel(app: &App) -> Option<Element<'_, Message>> {
             tooltip(
                 emoji_text(e.join(""), theme::CALL_EMOJI * 0.7, p.text_primary),
                 container(
-                    text(format!(
-                        "If these emoji are the same on {name}'s screen, this call is end-to-end encrypted."
+                    text(trf(
+                        tr("If these emoji are the same on {name}'s screen, this call is end-to-end encrypted."),
+                        &[("name", &name)],
                     ))
                     .size(m.font_s)
                     .color(p.text_primary),
@@ -220,8 +222,8 @@ pub fn panel(app: &App) -> Option<Element<'_, Message>> {
     .align_x(Alignment::Center);
     if matches!(s.phase, Phase::Active { .. } | Phase::Reconnecting { .. }) {
         let route = match s.phase {
-            Phase::Active { relay: true, .. } => "via Telegram server",
-            Phase::Active { .. } => "direct connection",
+            Phase::Active { relay: true, .. } => tr("via Telegram server"),
+            Phase::Active { .. } => tr("direct connection"),
             _ => "",
         };
         info = info.push(
@@ -240,7 +242,7 @@ pub fn panel(app: &App) -> Option<Element<'_, Message>> {
                 Icon::PhoneOff,
                 p.danger,
                 iced::Color::WHITE,
-                "Decline",
+                tr("Decline"),
                 Message::Ui(Ui::CallHangUp)
             ),
             Space::new().width(40),
@@ -248,7 +250,7 @@ pub fn panel(app: &App) -> Option<Element<'_, Message>> {
                 Icon::Phone,
                 p.success,
                 iced::Color::WHITE,
-                "Accept",
+                tr("Accept"),
                 Message::Ui(Ui::CallAccept)
             ),
         ]
@@ -259,7 +261,7 @@ pub fn panel(app: &App) -> Option<Element<'_, Message>> {
             Icon::X,
             theme::CALL_BUTTON_BG,
             iced::Color::WHITE,
-            "Close",
+            tr("Close"),
             Message::Ui(Ui::CallHangUp)
         )]
         .into()
@@ -272,17 +274,22 @@ pub fn panel(app: &App) -> Option<Element<'_, Message>> {
                 Icon::MicOff,
                 theme::CALL_BUTTON_ON,
                 theme::CALL_BG,
-                "Unmute",
+                tr("Unmute"),
             )
         } else {
-            (Icon::Mic, theme::CALL_BUTTON_BG, iced::Color::WHITE, "Mute")
+            (
+                Icon::Mic,
+                theme::CALL_BUTTON_BG,
+                iced::Color::WHITE,
+                tr("Mute"),
+            )
         };
         row![
             round(
                 Icon::Speaker,
                 theme::CALL_BUTTON_BG,
                 iced::Color::WHITE,
-                "Audio",
+                tr("Audio"),
                 menu
             ),
             round(
@@ -296,7 +303,7 @@ pub fn panel(app: &App) -> Option<Element<'_, Message>> {
                 Icon::PhoneOff,
                 p.danger,
                 iced::Color::WHITE,
-                "End call",
+                tr("End call"),
                 Message::Ui(Ui::CallHangUp)
             ),
         ]

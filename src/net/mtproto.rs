@@ -209,9 +209,12 @@ impl GrammersApi {
             }
             let kind = chat_kind(d.peer(), self_id);
             let title = if kind == ChatKind::SavedMessages {
-                "Saved Messages".to_owned()
+                crate::i18n::tr("Saved Messages").to_owned()
             } else {
-                d.peer().name().unwrap_or("Deleted Account").to_owned()
+                d.peer()
+                    .name()
+                    .unwrap_or(crate::i18n::tr("Deleted Account"))
+                    .to_owned()
             };
             let info = dialog_info(&d.raw);
             let mut chat = Chat::new(chat_id, kind, title);
@@ -791,9 +794,11 @@ impl TelegramApi for Grammers {
             }
             let kind = chat_kind(peer, self_id);
             let chat_title = if kind == ChatKind::SavedMessages {
-                "Saved Messages".to_owned()
+                crate::i18n::tr("Saved Messages").to_owned()
             } else {
-                peer.name().unwrap_or("Deleted Account").to_owned()
+                peer.name()
+                    .unwrap_or(crate::i18n::tr("Deleted Account"))
+                    .to_owned()
             };
             out.push(GlobalHit {
                 message,
@@ -1321,7 +1326,10 @@ impl TelegramApi for Grammers {
 
     fn take_notice(&self) -> Option<String> {
         self.0.session_reset.swap(false, Ordering::AcqRel).then(|| {
-            "Your saved session could not be read and was reset. Please log in again.".into()
+            crate::i18n::tr(
+                "Your saved session could not be read and was reset. Please log in again.",
+            )
+            .into()
         })
     }
 

@@ -68,15 +68,17 @@ pub fn coalesce(batch: &[Toast]) -> Option<Toast> {
                 .filter(|c| many.iter().all(|t| t.chat == Some(*c)));
             Some(Toast {
                 title,
-                body: format!(
-                    "{} new messages{}",
-                    many.len(),
-                    if chats.len() > 1 {
-                        format!(" in {} chats", chats.len())
-                    } else {
-                        String::new()
-                    }
-                ),
+                body: if chats.len() > 1 {
+                    crate::i18n::trf(
+                        crate::i18n::tr("{count} new messages in {chats} chats"),
+                        &[("count", &many.len()), ("chats", &chats.len())],
+                    )
+                } else {
+                    crate::i18n::trf(
+                        crate::i18n::tr("{count} new messages"),
+                        &[("count", &many.len())],
+                    )
+                },
                 chat,
                 silent: many.iter().all(|t| t.silent),
             })
@@ -141,7 +143,7 @@ fn show_clickable(mut n: notify_rust::Notification, chat: Option<i64>) {
     let slots = click_slots();
     let waiting = slots.fetch_add(1, Ordering::AcqRel) < MAX_CLICK_WAITERS;
     if waiting {
-        n.action("default", "Open");
+        n.action("default", crate::i18n::tr("Open"));
     } else {
         slots.fetch_sub(1, Ordering::AcqRel);
     }

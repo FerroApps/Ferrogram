@@ -14,6 +14,7 @@ use super::theme::{self, FONT_SEMIBOLD};
 use super::widgets::{emoji_plain, emoji_title, icon, modal};
 use crate::app::chatmenu::{Dir, HeaderMenu, MenuItem, menu_items};
 use crate::app::{App, CHAT_SEARCH_ID, Message, Ui};
+use crate::i18n::{tr, trf};
 use crate::model::{ChatKind, MuteFor};
 
 const MENU_WIDTH: f32 = 250.0;
@@ -70,10 +71,10 @@ pub fn header_menu(app: &App) -> Option<Element<'_, Message>> {
                         app,
                         Icon::Info,
                         match (chat.kind, open) {
-                            (_, true) => "Hide info".to_owned(),
-                            (ChatKind::Group, _) => "View group info".to_owned(),
-                            (ChatKind::Channel, _) => "View channel info".to_owned(),
-                            _ => "View profile".to_owned(),
+                            (_, true) => tr("Hide info").to_owned(),
+                            (ChatKind::Group, _) => tr("View group info").to_owned(),
+                            (ChatKind::Channel, _) => tr("View channel info").to_owned(),
+                            _ => tr("View profile").to_owned(),
                         },
                         Ui::ToggleInfo,
                         false,
@@ -81,73 +82,73 @@ pub fn header_menu(app: &App) -> Option<Element<'_, Message>> {
                     MenuItem::Mute => entry(
                         app,
                         Icon::BellOff,
-                        "Mute…".into(),
+                        tr("Mute…").into(),
                         Ui::HeaderMenuPage(HeaderMenu::Mute),
                         false,
                     ),
                     MenuItem::Unmute => entry(
                         app,
                         Icon::Bell,
-                        "Unmute".into(),
+                        tr("Unmute").into(),
                         Ui::SetMute(MuteFor::Off),
                         false,
                     ),
                     MenuItem::Search => entry(
                         app,
                         Icon::Search,
-                        "Search".into(),
+                        tr("Search").into(),
                         Ui::OpenChatSearch,
                         false,
                     ),
                     MenuItem::Select => entry(
                         app,
                         Icon::Check,
-                        "Select messages".into(),
+                        tr("Select messages").into(),
                         Ui::StartSelect,
                         false,
                     ),
                     MenuItem::AddToFolder => entry(
                         app,
                         Icon::Folder,
-                        "Add to folder…".into(),
+                        tr("Add to folder…").into(),
                         Ui::HeaderMenuPage(HeaderMenu::Folders),
                         false,
                     ),
                     MenuItem::ClearHistory => entry(
                         app,
                         Icon::Trash,
-                        "Clear history".into(),
+                        tr("Clear history").into(),
                         Ui::AskClearHistory,
                         true,
                     ),
                     MenuItem::DeleteChat => entry(
                         app,
                         Icon::Trash,
-                        "Delete chat".into(),
+                        tr("Delete chat").into(),
                         Ui::AskDeleteChat,
                         true,
                     ),
                     MenuItem::LeaveGroup => entry(
                         app,
                         Icon::ArrowLeft,
-                        "Leave group".into(),
+                        tr("Leave group").into(),
                         Ui::AskLeave,
                         true,
                     ),
                     MenuItem::LeaveChannel => entry(
                         app,
                         Icon::ArrowLeft,
-                        "Leave channel".into(),
+                        tr("Leave channel").into(),
                         Ui::AskLeave,
                         true,
                     ),
                     MenuItem::Block => {
-                        entry(app, Icon::X, "Block user".into(), Ui::ToggleBlock, true)
+                        entry(app, Icon::X, tr("Block user").into(), Ui::ToggleBlock, true)
                     }
                     MenuItem::Unblock => entry(
                         app,
                         Icon::Check,
-                        "Unblock user".into(),
+                        tr("Unblock user").into(),
                         Ui::ToggleBlock,
                         false,
                     ),
@@ -155,7 +156,7 @@ pub fn header_menu(app: &App) -> Option<Element<'_, Message>> {
             }
         }
         HeaderMenu::Mute => {
-            items = items.push(back_row(app, "Mute notifications"));
+            items = items.push(back_row(app, tr("Mute notifications")));
             for how in MuteFor::CHOICES {
                 items = items.push(entry(
                     app,
@@ -167,7 +168,7 @@ pub fn header_menu(app: &App) -> Option<Element<'_, Message>> {
             }
         }
         HeaderMenu::Folders => {
-            items = items.push(back_row(app, "Add to folder"));
+            items = items.push(back_row(app, tr("Add to folder")));
             for f in app.folders.list.iter().filter(|f| !f.shared) {
                 let inside = f.matches(chat);
                 items = items.push(
@@ -194,7 +195,7 @@ pub fn header_menu(app: &App) -> Option<Element<'_, Message>> {
                 button(
                     row![
                         Space::new().width(22),
-                        text("New folder…").size(m.font_m).color(p.link)
+                        text(tr("New folder…")).size(m.font_m).color(p.link)
                     ]
                     .spacing(12),
                 )
@@ -238,7 +239,7 @@ pub fn confirm_dialog(app: &App) -> Option<Element<'_, Message>> {
     let (p, m) = (app.theme.palette, app.theme.metrics);
     let chat = app.chats.get(confirm.chat());
     let kind = chat.map_or(ChatKind::User, |c| c.kind);
-    let name = chat.map_or("this chat", |c| c.title.as_str());
+    let name = chat.map_or(tr("this chat"), |c| c.title.as_str());
     let mut body = column![
         text(confirm.title(kind))
             .size(m.font_l)
@@ -254,7 +255,7 @@ pub fn confirm_dialog(app: &App) -> Option<Element<'_, Message>> {
     {
         body = body.push(
             checkbox(revoke)
-                .label(format!("Also delete for {name}"))
+                .label(trf(tr("Also delete for {name}"), &[("name", &name)]))
                 .on_toggle(|on| Message::Ui(Ui::ConfirmRevoke(on)))
                 .size(18)
                 .text_size(m.font_m),
@@ -263,7 +264,7 @@ pub fn confirm_dialog(app: &App) -> Option<Element<'_, Message>> {
     body = body.push(
         row![
             Space::new().width(Length::Fill),
-            button(text("Cancel").size(m.font_m))
+            button(text(tr("Cancel")).size(m.font_m))
                 .padding([8, 16])
                 .on_press(Message::Ui(Ui::ConfirmCancel))
                 .style(theme::menu_item(p, false)),
@@ -296,7 +297,7 @@ pub fn search_row<'a>(app: &'a App, s: &'a crate::app::ChatSearch) -> Element<'a
     };
     let mut r = row![
         icon(Icon::Search, 18.0, p.text_muted),
-        text_input("Search in this chat", &s.query)
+        text_input(tr("Search in this chat"), &s.query)
             .id(CHAT_SEARCH_ID)
             .on_input(|q| Message::Ui(Ui::ChatSearchInput(q)))
             .on_submit(Message::Ui(Ui::ChatSearchSubmit))
@@ -308,8 +309,11 @@ pub fn search_row<'a>(app: &'a App, s: &'a crate::app::ChatSearch) -> Element<'a
     .align_y(Alignment::Center);
     if is_group {
         let label = match &s.from {
-            Some(f) => format!("From: {}", format::ellipsize(&f.name, 18)),
-            None => "From".to_owned(),
+            Some(f) => trf(
+                tr("From: {name}"),
+                &[("name", &format::ellipsize(&f.name, 18))],
+            ),
+            None => tr("From").to_owned(),
         };
         r = r.push(
             button(text(label).size(m.font_s))
@@ -348,8 +352,8 @@ pub fn from_picker<'a>(
     let (p, m) = (app.theme.palette, app.theme.metrics);
     let mut list = Column::new();
     if s.members_loading {
-        list =
-            list.push(container(text("Loading…").size(m.font_s).color(p.text_muted)).padding(10));
+        list = list
+            .push(container(text(tr("Loading…")).size(m.font_s).color(p.text_muted)).padding(10));
     }
     for member in s.visible_members() {
         list = list.push(
@@ -366,12 +370,17 @@ pub fn from_picker<'a>(
     }
     if !s.members_loading && s.members.as_ref().is_some_and(|v| v.is_empty()) {
         list = list.push(
-            container(text("No members found").size(m.font_s).color(p.text_muted)).padding(10),
+            container(
+                text(tr("No members found"))
+                    .size(m.font_s)
+                    .color(p.text_muted),
+            )
+            .padding(10),
         );
     }
     let card = container(
         column![
-            text_input("Search members", &s.from_query)
+            text_input(tr("Search members"), &s.from_query)
                 .on_input(|q| Message::Ui(Ui::ChatSearchFromQuery(q)))
                 .padding([6, 8])
                 .size(m.font_m)
@@ -426,16 +435,16 @@ pub fn select_bar(app: &App) -> Option<Element<'_, Message>> {
                     .on_press(Message::Ui(Ui::CancelSelect))
                     .style(theme::icon_button(p, true)),
                 text(if some {
-                    format!("{} selected", sel.len())
+                    trf(tr("{count} selected"), &[("count", &sel.len())])
                 } else {
-                    "Select messages".to_owned()
+                    tr("Select messages").to_owned()
                 })
                 .size(m.font_m)
                 .font(FONT_SEMIBOLD)
                 .color(p.text_primary),
                 Space::new().width(Length::Fill),
-                action(Icon::Copy, "Copy", Ui::CopySelected, false),
-                action(Icon::Trash, "Delete", Ui::AskDeleteSelected, true),
+                action(Icon::Copy, tr("Copy"), Ui::CopySelected, false),
+                action(Icon::Trash, tr("Delete"), Ui::AskDeleteSelected, true),
             ]
             .spacing(10)
             .align_y(Alignment::Center),

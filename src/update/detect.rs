@@ -47,13 +47,15 @@ impl InstallMethod {
     /// Short description for Settings.
     pub fn label(&self) -> &'static str {
         match self {
-            Self::InstallSh { .. } => "install.sh (updates itself)",
-            Self::Cargo => "cargo install",
-            Self::Unmanaged(Unmanaged::Flatpak) => "Flatpak",
-            Self::Unmanaged(Unmanaged::AppImage) => "AppImage",
-            Self::Unmanaged(Unmanaged::DevBuild) => "development build",
-            Self::Unmanaged(Unmanaged::ReadOnly) => "install.sh (read-only folder)",
-            Self::Unmanaged(Unmanaged::Other) => "system package or manual copy",
+            Self::InstallSh { .. } => crate::i18n::tr("install.sh (updates itself)"),
+            Self::Cargo => crate::i18n::tr("cargo install"),
+            Self::Unmanaged(Unmanaged::Flatpak) => crate::i18n::tr("Flatpak"),
+            Self::Unmanaged(Unmanaged::AppImage) => crate::i18n::tr("AppImage"),
+            Self::Unmanaged(Unmanaged::DevBuild) => crate::i18n::tr("development build"),
+            Self::Unmanaged(Unmanaged::ReadOnly) => {
+                crate::i18n::tr("install.sh (read-only folder)")
+            }
+            Self::Unmanaged(Unmanaged::Other) => crate::i18n::tr("system package or manual copy"),
         }
     }
 }

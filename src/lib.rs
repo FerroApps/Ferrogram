@@ -9,6 +9,7 @@ pub mod clipboard;
 pub mod config;
 pub mod desktop;
 pub mod error;
+pub mod i18n;
 pub mod instance;
 pub mod logging;
 pub mod media;

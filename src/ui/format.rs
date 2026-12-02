@@ -1,6 +1,39 @@
 //! Telegram-Desktop-style time, size and text formatting (pure, tested).
 
-use chrono::{Datelike, FixedOffset, TimeZone};
+use chrono::{Datelike, FixedOffset, TimeZone, Weekday};
+
+use crate::i18n::{tr, trf};
+
+/// Short weekday name for the chat list ("Mon" / "lun").
+fn weekday_short(w: Weekday) -> &'static str {
+    match w {
+        Weekday::Mon => tr("Mon"),
+        Weekday::Tue => tr("Tue"),
+        Weekday::Wed => tr("Wed"),
+        Weekday::Thu => tr("Thu"),
+        Weekday::Fri => tr("Fri"),
+        Weekday::Sat => tr("Sat"),
+        Weekday::Sun => tr("Sun"),
+    }
+}
+
+/// Full month name for date separators ("November" / "noviembre").
+fn month_name(m: u32) -> &'static str {
+    match m {
+        1 => tr("January"),
+        2 => tr("February"),
+        3 => tr("March"),
+        4 => tr("April"),
+        5 => tr("May"),
+        6 => tr("June"),
+        7 => tr("July"),
+        8 => tr("August"),
+        9 => tr("September"),
+        10 => tr("October"),
+        11 => tr("November"),
+        _ => tr("December"),
+    }
+}
 
 fn tz(offset_secs: i32) -> FixedOffset {
     use chrono::Offset;
@@ -24,7 +57,7 @@ pub fn list_time(ts: i64, now: i64, offset: i32) -> String {
     if d.date_naive() == n.date_naive() {
         d.format("%H:%M").to_string()
     } else if (n.date_naive() - d.date_naive()).num_days() < 7 && d <= n {
-        d.format("%a").to_string()
+        weekday_short(d.weekday()).to_owned()
     } else {
         d.format("%d.%m.%y").to_string()
     }
@@ -37,10 +70,20 @@ pub fn day_separator(ts: i64, now: i64, offset: i32) -> String {
     };
     let days = (n.date_naive() - d.date_naive()).num_days();
     match days {
-        0 => "Today".into(),
-        1 => "Yesterday".into(),
-        _ if d.year() == n.year() => d.format("%B %-d").to_string(),
-        _ => d.format("%B %-d, %Y").to_string(),
+        0 => tr("Today").into(),
+        1 => tr("Yesterday").into(),
+        _ if d.year() == n.year() => trf(
+            tr("{month} {day}"),
+            &[("month", &month_name(d.month())), ("day", &d.day())],
+        ),
+        _ => trf(
+            tr("{month} {day}, {year}"),
+            &[
+                ("month", &month_name(d.month())),
+                ("day", &d.day()),
+                ("year", &d.year()),
+            ],
+        ),
     }
 }
 
@@ -85,29 +128,37 @@ pub fn presence_text(p: crate::model::Presence, now: i64, offset: i32) -> (Strin
     let seen = |was: i64| -> String {
         let ago = now - was;
         if ago < 0 || ago < 60 {
-            return "last seen just now".into();
+            return tr("last seen just now").into();
         }
         if ago < 3600 {
             let m = ago / 60;
-            return format!("last seen {m} minute{} ago", if m == 1 { "" } else { "s" });
+            return if m == 1 {
+                tr("last seen 1 minute ago").into()
+            } else {
+                trf(tr("last seen {count} minutes ago"), &[("count", &m)])
+            };
         }
         let (Some(d), Some(n)) = (local(was, offset), local(now, offset)) else {
-            return "last seen recently".into();
+            return tr("last seen recently").into();
         };
+        let time = d.format("%H:%M").to_string();
         match (n.date_naive() - d.date_naive()).num_days() {
-            0 => format!("last seen today at {}", d.format("%H:%M")),
-            1 => format!("last seen yesterday at {}", d.format("%H:%M")),
-            _ => format!("last seen {}", d.format("%d.%m.%y")),
+            0 => trf(tr("last seen today at {time}"), &[("time", &time)]),
+            1 => trf(tr("last seen yesterday at {time}"), &[("time", &time)]),
+            _ => trf(
+                tr("last seen {date}"),
+                &[("date", &d.format("%d.%m.%y").to_string())],
+            ),
         }
     };
     match p {
-        P::Online { until } if until > now => ("online".into(), true),
+        P::Online { until } if until > now => (tr("online").into(), true),
         P::Online { until } => (seen(until), false),
         P::Offline { was_online } => (seen(was_online), false),
-        P::Unknown | P::Recently => ("last seen recently".into(), false),
-        P::LastWeek => ("last seen within a week".into(), false),
-        P::LastMonth => ("last seen within a month".into(), false),
-        P::LongAgo => ("last seen a long time ago".into(), false),
+        P::Unknown | P::Recently => (tr("last seen recently").into(), false),
+        P::LastWeek => (tr("last seen within a week").into(), false),
+        P::LastMonth => (tr("last seen within a month").into(), false),
+        P::LongAgo => (tr("last seen a long time ago").into(), false),
     }
 }
 

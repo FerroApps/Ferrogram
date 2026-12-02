@@ -35,6 +35,7 @@ use crate::auth::vault::Vault;
 use crate::auth::{AuthCommand, AuthEvent, AuthState, SignInOutcome};
 use crate::config::{Config, ScreenshotTarget};
 use crate::error::{AuthError, Error, Redacted};
+use crate::i18n::tr;
 use crate::mock::{FakeOptions, FakeTelegram, MOCK_NOW};
 use crate::model::{
     Chat, ChatId, ConnState, GlobalHit, Media, Message as ChatMessage, MessageId, SendState,
@@ -260,6 +261,12 @@ impl App {
         } else {
             Prefs::load(&config.prefs_path())
         };
+        // The stored choice applies before the first view. Mock runs (demo,
+        // screenshots, tests) keep English unless `main` set a language, so
+        // their output does not depend on the machine's locale.
+        if !config.mock {
+            crate::i18n::set_lang(prefs.language.resolve());
+        }
         let autostart = !config.mock && crate::autostart::system_is_enabled();
         let geometry = if config.screenshot.is_some() {
             Geometry {
@@ -1461,7 +1468,7 @@ impl App {
                     crate::config::valid_api_hash(&hash),
                 ) else {
                     f.error =
-                        Some("Enter the numeric api_id and the 32-character api_hash.".into());
+                        Some(tr("Enter the numeric api_id and the 32-character api_hash.").into());
                     return Task::none();
                 };
                 f.busy = true;
@@ -1655,7 +1662,7 @@ impl App {
             Ui::Attach => Task::perform(
                 async {
                     rfd::AsyncFileDialog::new()
-                        .set_title("Send file")
+                        .set_title(tr("Send file"))
                         .pick_file()
                         .await
                         .map(|f| f.path().to_path_buf())
@@ -1664,7 +1671,7 @@ impl App {
             ),
             Ui::FilePicked(Some(path)) | Ui::FileDropped(path) => {
                 if self.selected.is_none() || !self.auth.is_signed_in() {
-                    return self.toast("Open a chat first to send a file.".into());
+                    return self.toast(tr("Open a chat first to send a file.").into());
                 }
                 Task::perform(
                     async move {
@@ -1783,7 +1790,7 @@ impl App {
                     return Task::none();
                 };
                 if f.shared {
-                    return self.toast("Shared folders are edited in the official app.".into());
+                    return self.toast(tr("Shared folders are edited in the official app.").into());
                 }
                 f.toggle_chat(&c);
                 if f.explicit_len() > crate::model::FOLDER_CHATS_MAX {
@@ -1867,7 +1874,7 @@ impl App {
                     return Task::none();
                 };
                 if f.shared {
-                    return self.toast("Shared folders are edited in the official app.".into());
+                    return self.toast(tr("Shared folders are edited in the official app.").into());
                 }
                 self.folder_editor = Some(folders::FolderEditor::edit(f));
                 operation::focus(Id::new(FOLDER_TITLE_ID))
@@ -2056,7 +2063,7 @@ impl App {
                 Task::perform(
                     async move {
                         rfd::AsyncFileDialog::new()
-                            .set_title("Save file")
+                            .set_title(tr("Save file"))
                             .set_file_name(suggested)
                             .save_file()
                             .await
@@ -2169,6 +2176,13 @@ impl App {
             }
             Ui::SetStartMinimized(on) => {
                 self.prefs.start_minimized = on;
+                self.save_prefs()
+            }
+            Ui::SetLanguage(pref) => {
+                self.prefs.language = pref;
+                crate::i18n::set_lang(pref.resolve());
+                // The tray menu's labels are not part of its model: resend it.
+                self.tray_sent = None;
                 self.save_prefs()
             }
             Ui::SetAutostart(on) => {
@@ -2387,8 +2401,8 @@ impl App {
                 };
                 let attach = self.update_ui(Ui::FilePicked(Some(first)));
                 if n > 1 {
-                    let t =
-                        self.toast("Only one file is sent at a time: attached the first.".into());
+                    let t = self
+                        .toast(tr("Only one file is sent at a time: attached the first.").into());
                     Task::batch([attach, t])
                 } else {
                     attach
@@ -2510,13 +2524,14 @@ impl App {
         }
         if crate::media::is_save_only(&name) {
             let t = self.toast(
-                "For your safety this file type is not opened automatically. Choose where to save it."
+                tr("For your safety this file type is not opened automatically. Choose where to save it.")
                     .into(),
             );
             return Task::batch([t, self.update_ui(Ui::SaveMedia(chat, id))]);
         }
         if size > crate::media::MAX_OPEN_BYTES {
-            return self.toast("This file is too large to open directly. Use “Save as…”.".into());
+            return self
+                .toast(tr("This file is too large to open directly. Use “Save as…”.").into());
         }
         let Some(api) = self.api.clone() else {
             return Task::none();
@@ -2997,7 +3012,9 @@ impl App {
                             scroll,
                         ];
                         if missing {
-                            tasks.push(self.toast("That message is no longer available.".into()));
+                            tasks.push(
+                                self.toast(tr("That message is no longer available.").into()),
+                            );
                             tasks.push(self.reattach());
                         }
                         Task::batch(tasks)
@@ -3097,7 +3114,9 @@ impl App {
                 self.on_error(error)
             }
             Done::FileStat { path, result } => match result {
-                Ok((_, true)) => self.toast("Folders can't be sent. Drop a file instead.".into()),
+                Ok((_, true)) => {
+                    self.toast(tr("Folders can't be sent. Drop a file instead.").into())
+                }
                 Ok((size, false)) => {
                     self.drop_pending();
                     self.pending_file = Some(PendingFile {
@@ -3105,7 +3124,7 @@ impl App {
                         name: path
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| "file".into()),
+                            .unwrap_or_else(|| tr("file").into()),
                         kind: UploadKind::for_path(&path),
                         size,
                         path,
@@ -3131,7 +3150,7 @@ impl App {
             Done::Pasted(clip) => self.on_pasted(clip),
             Done::PasteSaved(Ok(path)) => self.update_ui(Ui::FilePicked(Some(path))),
             Done::PasteSaved(Err(e)) => self.on_error(e),
-            Done::ImageCopied(Ok(())) => self.toast("Image copied.".into()),
+            Done::ImageCopied(Ok(())) => self.toast(tr("Image copied.").into()),
             Done::ImageCopied(Err(e)) => self.on_error(e),
             Done::PeerInfo { chat, result } => {
                 // The ⋮ menu needs `blocked` even when the panel is closed.
@@ -3243,7 +3262,7 @@ impl App {
             Done::LinkOpened(Ok(())) => Task::none(),
             Done::LinkOpened(Err(e)) => {
                 warn!(error = %e, "could not open link");
-                self.toast("Could not open the link.".into())
+                self.toast(tr("Could not open the link.").into())
             }
             Done::Folders(Ok(list)) => {
                 self.folders.set_list(list);
@@ -3280,7 +3299,7 @@ impl App {
                     Task::batch([persist, self.on_error(e)])
                 }
             },
-            Done::MediaSaved(Ok(())) => self.toast("File saved.".into()),
+            Done::MediaSaved(Ok(())) => self.toast(tr("File saved.").into()),
             Done::MediaSaved(Err(e)) => self.on_error(e),
             Done::Photo { key, result } => {
                 self.photo_loading.remove(&key);
@@ -3334,7 +3353,7 @@ impl App {
             Done::FileOpened(Ok(())) => Task::none(),
             Done::FileOpened(Err(e)) => {
                 warn!(error = %e, "could not open file");
-                self.toast("No application could open this file. Use “Save as…”.".into())
+                self.toast(tr("No application could open this file. Use “Save as…”.").into())
             }
             Done::LoggedOut => {
                 self.reset_session();
@@ -3370,7 +3389,7 @@ impl App {
             Done::AutostartSet(Err(e)) => {
                 warn!(error = %e, "could not change autostart");
                 self.autostart = crate::autostart::system_is_enabled();
-                self.toast("Could not change the launch-at-login setting".into())
+                self.toast(tr("Could not change the launch-at-login setting").into())
             }
         }
     }

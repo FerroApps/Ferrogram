@@ -202,12 +202,12 @@ impl MuteFor {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Hour => "For 1 hour",
-            Self::Hours8 => "For 8 hours",
-            Self::Day => "For 1 day",
-            Self::Week => "For 1 week",
-            Self::Forever => "Forever",
-            Self::Off => "Unmute",
+            Self::Hour => crate::i18n::tr("For 1 hour"),
+            Self::Hours8 => crate::i18n::tr("For 8 hours"),
+            Self::Day => crate::i18n::tr("For 1 day"),
+            Self::Week => crate::i18n::tr("For 1 week"),
+            Self::Forever => crate::i18n::tr("Forever"),
+            Self::Off => crate::i18n::tr("Unmute"),
         }
     }
 
@@ -485,22 +485,27 @@ impl Folder {
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
         let n = self.explicit_len();
-        if n > 0 {
-            parts.push(format!("{n} chat{}", if n == 1 { "" } else { "s" }));
+        if n == 1 {
+            parts.push(crate::i18n::tr("1 chat").to_owned());
+        } else if n > 0 {
+            parts.push(crate::i18n::trf(
+                crate::i18n::tr("{count} chats"),
+                &[("count", &n)],
+            ));
         }
         for (on, name) in [
-            (self.contacts, "Contacts"),
-            (self.non_contacts, "Non-contacts"),
-            (self.groups, "Groups"),
-            (self.channels, "Channels"),
-            (self.bots, "Bots"),
+            (self.contacts, crate::i18n::tr("Contacts")),
+            (self.non_contacts, crate::i18n::tr("Non-contacts")),
+            (self.groups, crate::i18n::tr("Groups")),
+            (self.channels, crate::i18n::tr("Channels")),
+            (self.bots, crate::i18n::tr("Bots")),
         ] {
             if on {
                 parts.push(name.to_owned());
             }
         }
         if parts.is_empty() {
-            "No chats".into()
+            crate::i18n::tr("No chats").into()
         } else {
             parts.join(", ")
         }
@@ -564,12 +569,12 @@ impl SharedKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Media => "Media",
-            Self::Files => "Files",
-            Self::Links => "Links",
-            Self::Music => "Music",
-            Self::Voice => "Voice",
-            Self::Gifs => "GIFs",
+            Self::Media => crate::i18n::tr("Media"),
+            Self::Files => crate::i18n::tr("Files"),
+            Self::Links => crate::i18n::tr("Links"),
+            Self::Music => crate::i18n::tr("Music"),
+            Self::Voice => crate::i18n::tr("Voice"),
+            Self::Gifs => crate::i18n::tr("GIFs"),
         }
     }
 
@@ -717,26 +722,27 @@ impl TypingAction {
     /// Phrase for a private chat header / chat list row.
     pub fn private_text(self) -> &'static str {
         match self {
-            Self::Typing | Self::Other => "typing…",
-            Self::RecordingVoice => "recording voice message…",
-            Self::RecordingVideo => "recording video…",
-            Self::UploadingPhoto => "sending photo…",
-            Self::UploadingVideo => "sending video…",
-            Self::UploadingFile => "sending file…",
-            Self::ChoosingSticker => "choosing sticker…",
+            Self::Typing | Self::Other => crate::i18n::tr("typing…"),
+            Self::RecordingVoice => crate::i18n::tr("recording voice message…"),
+            Self::RecordingVideo => crate::i18n::tr("recording video…"),
+            Self::UploadingPhoto => crate::i18n::tr("sending photo…"),
+            Self::UploadingVideo => crate::i18n::tr("sending video…"),
+            Self::UploadingFile => crate::i18n::tr("sending file…"),
+            Self::ChoosingSticker => crate::i18n::tr("choosing sticker…"),
         }
     }
 
-    /// Verb phrase used after a name in groups ("Ana is typing…").
+    /// Verb phrase used after a name in groups ("Ana is typing…"): the
+    /// sentence template is `{name} is {verb}…` (translated as a whole).
     pub fn group_verb(self) -> &'static str {
         match self {
-            Self::Typing | Self::Other => "typing",
-            Self::RecordingVoice => "recording voice message",
-            Self::RecordingVideo => "recording video",
-            Self::UploadingPhoto => "sending photo",
-            Self::UploadingVideo => "sending video",
-            Self::UploadingFile => "sending file",
-            Self::ChoosingSticker => "choosing sticker",
+            Self::Typing | Self::Other => crate::i18n::tr("typing"),
+            Self::RecordingVoice => crate::i18n::tr("recording voice message"),
+            Self::RecordingVideo => crate::i18n::tr("recording video"),
+            Self::UploadingPhoto => crate::i18n::tr("sending photo"),
+            Self::UploadingVideo => crate::i18n::tr("sending video"),
+            Self::UploadingFile => crate::i18n::tr("sending file"),
+            Self::ChoosingSticker => crate::i18n::tr("choosing sticker"),
         }
     }
 }
@@ -766,10 +772,12 @@ impl Media {
     /// Short label used in the chat list preview.
     pub fn preview_label(&self) -> String {
         match self {
-            Self::Photo { .. } => "Photo".into(),
+            Self::Photo { .. } => crate::i18n::tr("Photo").into(),
             Self::File { name, .. } => name.clone(),
-            Self::Sticker { emoji } => format!("{emoji} Sticker"),
-            Self::Other { label } => label.clone(),
+            Self::Sticker { emoji } => {
+                crate::i18n::trf(crate::i18n::tr("{emoji} Sticker"), &[("emoji", emoji)])
+            }
+            Self::Other { label } => crate::i18n::tr_text(label),
         }
     }
 }
@@ -848,7 +856,10 @@ impl Message {
         let text = self.text.lines().next().unwrap_or_default().trim();
         match (&self.media, text.is_empty()) {
             (Some(m), true) => m.preview_label(),
-            (Some(m), false) => format!("{}, {text}", m.preview_label()),
+            (Some(m), false) => crate::i18n::trf(
+                crate::i18n::tr("{media}, {text}"),
+                &[("media", &m.preview_label()), ("text", &text)],
+            ),
             (None, _) => text.to_owned(),
         }
     }
