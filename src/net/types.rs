@@ -200,6 +200,69 @@ fn document_media(doc: &tl::types::Document, voice: bool, round: bool) -> Media 
     }
 }
 
+/// The `InputMedia` for an uploaded video, GIF or audio file: a document
+/// whose attributes tell Telegram how to show it (a playable video, a GIF
+/// animation, an audio track), with the MIME type taken from the content
+/// rather than the name. `None` for photos and plain files, which grammers'
+/// `InputMessage::photo` / `file` build.
+pub fn media_document(
+    file: tl::enums::InputFile,
+    name: &str,
+    kind: &super::UploadKind,
+) -> Option<tl::enums::InputMedia> {
+    use super::UploadKind as K;
+    use tl::enums::DocumentAttribute as A;
+    let file_name = A::Filename(tl::types::DocumentAttributeFilename {
+        file_name: name.to_owned(),
+    });
+    let (mime, mut attributes) = match kind {
+        K::Video(v) => (
+            v.mime.to_owned(),
+            vec![A::Video(tl::types::DocumentAttributeVideo {
+                round_message: false,
+                supports_streaming: v.streaming,
+                nosound: false,
+                duration: v.duration_ms as f64 / 1000.0,
+                // 1x1 = unknown, like other clients without a probe.
+                w: i32::try_from(v.width.max(1)).unwrap_or(1),
+                h: i32::try_from(v.height.max(1)).unwrap_or(1),
+                preload_prefix_size: None,
+                video_start_ts: None,
+                video_codec: None,
+            })],
+        ),
+        K::Animation => ("image/gif".to_owned(), vec![A::Animated]),
+        K::Audio(a) => (
+            a.mime.to_owned(),
+            vec![A::Audio(tl::types::DocumentAttributeAudio {
+                voice: false,
+                duration: i32::try_from(a.duration_ms / 1000).unwrap_or(i32::MAX),
+                title: None,
+                performer: None,
+                waveform: None,
+            })],
+        ),
+        K::Photo { .. } | K::Document => return None,
+    };
+    attributes.push(file_name);
+    Some(
+        tl::types::InputMediaUploadedDocument {
+            nosound_video: false,
+            force_file: false,
+            spoiler: false,
+            file,
+            thumb: None,
+            mime_type: mime,
+            attributes,
+            stickers: None,
+            video_cover: None,
+            video_timestamp: None,
+            ttl_seconds: None,
+        }
+        .into(),
+    )
+}
+
 /// (w, h) of the largest available size of a photo.
 pub fn largest_size(sizes: &[tl::enums::PhotoSize]) -> (u32, u32) {
     let mut best = (0i32, 0i32);

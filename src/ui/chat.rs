@@ -565,9 +565,14 @@ fn media_view<'a>(app: &'a App, msg: &'a ChatMessage, media: &'a Media) -> Eleme
                     .style(theme::pill(p.bg_hover, m.bubble_radius - 3.0))
                     .into(),
             };
-            mouse_area(inner)
-                .on_press(Message::Ui(Ui::OpenMedia(msg.chat_id, msg.id)))
-                .into()
+            // A photo still being sent has nothing to open yet.
+            if msg.id > 0 {
+                mouse_area(inner)
+                    .on_press(Message::Ui(Ui::OpenMedia(msg.chat_id, msg.id)))
+                    .into()
+            } else {
+                inner
+            }
         }
         Media::File { name, size, .. } => {
             let circle = container(icon(Icon::File, 22.0, Color::WHITE))
@@ -806,21 +811,30 @@ fn compose_bar(app: &App) -> Element<'_, Message> {
 fn pending_file_bar<'a>(app: &'a App, f: &'a crate::app::PendingFile) -> Element<'a, Message> {
     let t = &app.theme;
     let (p, m) = (t.palette, t.metrics);
-    let kind = match f.kind {
-        crate::net::UploadKind::Photo => tr("Send as photo"),
-        crate::net::UploadKind::Document => tr("Send as file"),
+    use crate::net::UploadKind as K;
+    let (kind, glyph) = match f.kind {
+        K::Photo { .. } => (tr("Send as photo"), Icon::Image),
+        K::Video(_) => (tr("Send as video"), Icon::Film),
+        K::Animation => (tr("Send as GIF"), Icon::ImagePlay),
+        K::Audio(_) => (tr("Send as audio"), Icon::Music),
+        K::Document => (tr("Send as file"), Icon::File),
     };
+    // Media can go as a plain file instead, and back.
+    let switch: Option<Element<'a, Message>> = f.detected.is_media().then(|| {
+        let label = if f.kind.is_media() {
+            tr("Send as file instead")
+        } else {
+            tr("Send as media")
+        };
+        button(text(label).size(m.font_s).color(p.link))
+            .padding([6, 8])
+            .on_press(Message::Ui(Ui::TogglePendingAsFile))
+            .style(theme::link_button(p))
+            .into()
+    });
     container(
         row![
-            icon(
-                if f.kind == crate::net::UploadKind::Photo {
-                    Icon::Image
-                } else {
-                    Icon::File
-                },
-                22.0,
-                p.link
-            ),
+            icon(glyph, 22.0, p.link),
             column![
                 text(trf(
                     tr("{kind} · {size}"),
@@ -833,15 +847,20 @@ fn pending_file_bar<'a>(app: &'a App, f: &'a crate::app::PendingFile) -> Element
             ]
             .spacing(1)
             .width(Length::Fill),
+        ]
+        .push(switch)
+        .push(
             button(text(tr("Send")).size(m.font_s).font(FONT_SEMIBOLD))
                 .padding([6, 14])
                 .on_press(Message::Ui(Ui::SendPendingFile))
                 .style(theme::primary_button(p)),
+        )
+        .push(
             button(icon(Icon::X, 20.0, p.text_secondary))
                 .padding(6)
                 .on_press(Message::Ui(Ui::CancelPendingFile))
                 .style(theme::icon_button(p, true)),
-        ]
+        )
         .spacing(12)
         .align_y(Alignment::Center),
     )

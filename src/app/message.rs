@@ -12,7 +12,7 @@ use crate::model::{
     Chat, ChatId, Folder, GlobalHit, Member, Message as ChatMessage, MessageId, MuteFor,
     NotifyDefaults, NotifySettings, PeerInfo, SharedKind, SharedPage, User,
 };
-use crate::net::{ApiHandle, Event};
+use crate::net::{ApiHandle, Event, UploadKind};
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -104,6 +104,8 @@ pub enum Ui {
     FolderSave,
     FolderEditorClose,
     CancelPendingFile,
+    /// Switch the pending file between its media kind and "send as file".
+    TogglePendingAsFile,
     ToggleEmoji,
     InsertEmoji(&'static str),
     MessageMenu(Option<MessageId>),
@@ -290,7 +292,7 @@ pub enum Done {
     },
     FileStat {
         path: PathBuf,
-        result: Result<(u64, bool), Error>,
+        result: Result<FileProbe, Error>,
     },
     SavePicked {
         chat: ChatId,
@@ -383,4 +385,13 @@ pub enum Done {
     CallDevicesListed(Vec<String>, Vec<String>),
     /// A `phone.*` request without a result we need finished.
     CallSent(Result<(), Error>),
+}
+
+/// What a picked / dropped / pasted path turned out to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileProbe {
+    pub size: u64,
+    pub is_dir: bool,
+    /// How it is sent by default ([`crate::upload::classify`]).
+    pub kind: UploadKind,
 }

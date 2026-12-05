@@ -609,8 +609,19 @@ impl TelegramApi for Grammers {
         let uploaded = api.client.upload_file(&path).await?;
         let msg = InputMessage::new().text(caption).reply_to(reply_to);
         let msg = match kind {
-            UploadKind::Photo => msg.photo(uploaded),
-            UploadKind::Document => msg.document(uploaded),
+            UploadKind::Photo { .. } => msg.photo(uploaded),
+            // `file` = force_file: sent as is, never re-interpreted as media.
+            UploadKind::Document => msg.file(uploaded),
+            UploadKind::Video(_) | UploadKind::Animation | UploadKind::Audio(_) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                match types::media_document(uploaded.raw, &name, &kind) {
+                    Some(media) => msg.media(media),
+                    None => return Err(Error::Protocol("no media for upload kind".into())),
+                }
+            }
         };
         let sent = api.client.send_message(peer, msg).await.map_err(map_err)?;
         api.convert(&sent)

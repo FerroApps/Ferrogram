@@ -107,26 +107,46 @@ pub enum Event {
     SessionRevoked,
 }
 
-/// How to send a local file.
+/// How to send a local file. Chosen by [`crate::upload::classify`] from the
+/// file's content (and extension); [`UploadKind::Document`] is also the
+/// user's "send as file" choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UploadKind {
-    /// Compressed photo.
-    Photo,
-    /// Uncompressed file / document.
+    /// Compressed photo (Telegram re-encodes it as JPEG).
+    Photo { width: u32, height: u32 },
+    /// Playable video (MP4 / QuickTime).
+    Video(VideoInfo),
+    /// GIF: Telegram turns it into a looping, silent animation.
+    Animation,
+    /// Music file shown with the audio player.
+    Audio(AudioInfo),
+    /// Uncompressed file, sent as is.
     Document,
 }
 
+/// What the video attribute says about a file. Zero = unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VideoInfo {
+    pub mime: &'static str,
+    pub duration_ms: u64,
+    pub width: u32,
+    pub height: u32,
+    /// The index (`moov`) comes before the data, so it can play while it
+    /// downloads.
+    pub streaming: bool,
+}
+
+/// What the audio attribute says about a file. Zero = unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioInfo {
+    pub mime: &'static str,
+    pub duration_ms: u64,
+}
+
 impl UploadKind {
-    /// Photos are sent compressed like the official client's default.
-    pub fn for_path(path: &std::path::Path) -> Self {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_ascii_lowercase);
-        match ext.as_deref() {
-            Some("jpg" | "jpeg" | "png" | "webp") => Self::Photo,
-            _ => Self::Document,
-        }
+    /// Sent as media (anything but a plain file).
+    pub fn is_media(&self) -> bool {
+        !matches!(self, Self::Document)
     }
 }
 
@@ -379,20 +399,5 @@ impl EventHub {
             |mut rx| async move { rx.recv().await.map(|ev| (ev, rx)) },
         )
         .boxed()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn upload_kind_from_extension() {
-        assert_eq!(UploadKind::for_path("a/b.JPG".as_ref()), UploadKind::Photo);
-        assert_eq!(
-            UploadKind::for_path("a/b.pdf".as_ref()),
-            UploadKind::Document
-        );
-        assert_eq!(UploadKind::for_path("noext".as_ref()), UploadKind::Document);
     }
 }

@@ -853,17 +853,21 @@ impl TelegramApi for FakeTelegram {
             .unwrap_or_else(|| "file".into());
         let mut m = msg(chat, 0, true, chrono::Utc::now().timestamp(), &caption);
         m.reply_to = reply_to;
+        let file = |mime: &str| Media::File {
+            name: name.clone(),
+            size,
+            mime: mime.into(),
+        };
         m.media = Some(match kind {
-            UploadKind::Photo => Media::Photo {
+            UploadKind::Photo { width, height } => Media::Photo {
                 id: 50_000 + i64::try_from(size % 1000).unwrap_or(0),
-                width: 640,
-                height: 420,
+                width,
+                height,
             },
-            UploadKind::Document => Media::File {
-                name,
-                size,
-                mime: "application/octet-stream".into(),
-            },
+            UploadKind::Video(v) => file(v.mime),
+            UploadKind::Animation => file("video/mp4"),
+            UploadKind::Audio(a) => file(a.mime),
+            UploadKind::Document => file("application/octet-stream"),
         });
         let sent = self.append_outgoing(m)?;
         self.simulate_after_send(&sent);

@@ -24,3 +24,4 @@ pub mod store;
 pub mod tray;
 pub mod ui;
 pub mod update;
+pub mod upload;

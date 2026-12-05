@@ -7,12 +7,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrogram::app::state::{ComposeMode, PAGE};
-use ferrogram::app::{App, Done, Message, Ui};
+use ferrogram::app::{App, Done, FileProbe, Message, Ui};
 use ferrogram::auth::{self, AuthCommand, AuthEvent, AuthState, SignInOutcome};
 use ferrogram::config::Config;
 use ferrogram::mock::{self, ALICE, CODE_2FA, ECHO_BOT, FakeOptions, FakeTelegram, PASSWORD};
 use ferrogram::model::{Message as ChatMessage, SendState};
-use ferrogram::net::{ApiHandle, Event, TelegramApi};
+use ferrogram::net::{ApiHandle, Event, TelegramApi, UploadKind, VideoInfo};
+use ferrogram::upload;
 use futures::StreamExt;
 
 fn mock_app() -> App {
@@ -530,18 +531,92 @@ fn pending_messages_have_no_actions_and_failures_roll_back() {
 }
 
 #[test]
+fn media_files_go_as_media_with_a_send_as_file_switch() {
+    let mut app = signed_in_app();
+    let _ = app.update(Message::Ui(Ui::SelectChat(ALICE)));
+    let video = UploadKind::Video(VideoInfo {
+        mime: "video/mp4",
+        duration_ms: 3_000,
+        width: 1280,
+        height: 720,
+        streaming: true,
+    });
+    let _ = app.update(Message::Done(Done::FileStat {
+        path: "/tmp/clip.mp4".into(),
+        result: Ok(FileProbe {
+            size: 99,
+            is_dir: false,
+            kind: video,
+        }),
+    }));
+    let f = app.pending_file.clone().unwrap();
+    assert_eq!((f.kind, f.detected), (video, video));
+    // "Send as file" and back.
+    let _ = app.update(Message::Ui(Ui::TogglePendingAsFile));
+    assert_eq!(
+        app.pending_file.as_ref().unwrap().kind,
+        UploadKind::Document
+    );
+    let _ = app.update(Message::Ui(Ui::TogglePendingAsFile));
+    assert_eq!(app.pending_file.as_ref().unwrap().kind, video);
+    let _ = app.update(Message::Ui(Ui::CancelPendingFile));
+
+    // A photo's optimistic bubble is a photo of the right shape, not a file.
+    let _ = app.update(Message::Done(Done::FileStat {
+        path: "/tmp/cat.jpg".into(),
+        result: Ok(FileProbe {
+            size: 1234,
+            is_dir: false,
+            kind: UploadKind::Photo {
+                width: 640,
+                height: 480,
+            },
+        }),
+    }));
+    let _ = app.update(Message::Ui(Ui::SendPendingFile));
+    let last = app
+        .conversation
+        .as_ref()
+        .unwrap()
+        .messages()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(last.state, SendState::Sending);
+    assert!(matches!(
+        last.media,
+        Some(ferrogram::model::Media::Photo {
+            width: 640,
+            height: 480,
+            ..
+        })
+    ));
+}
+
+#[test]
 fn dropped_files_need_confirmation_and_folders_are_rejected() {
     let mut app = signed_in_app();
     let _ = app.update(Message::Ui(Ui::SelectChat(ALICE)));
     let _ = app.update(Message::Done(Done::FileStat {
         path: "/tmp/some-dir".into(),
-        result: Ok((0, true)),
+        result: Ok(FileProbe {
+            size: 0,
+            is_dir: true,
+            kind: UploadKind::Document,
+        }),
     }));
     assert!(app.pending_file.is_none());
     assert!(app.toast.as_deref().unwrap().contains("Folders"));
     let _ = app.update(Message::Done(Done::FileStat {
         path: "/tmp/cat.jpg".into(),
-        result: Ok((1234, false)),
+        result: Ok(FileProbe {
+            size: 1234,
+            is_dir: false,
+            kind: UploadKind::Photo {
+                width: 640,
+                height: 480,
+            },
+        }),
     }));
     let f = app.pending_file.clone().unwrap();
     assert_eq!((f.name.as_str(), f.size), ("cat.jpg", 1234));
@@ -551,7 +626,14 @@ fn dropped_files_need_confirmation_and_folders_are_rejected() {
     assert_eq!(app.conversation.as_ref().unwrap().messages().len(), before);
     let _ = app.update(Message::Done(Done::FileStat {
         path: "/tmp/cat.jpg".into(),
-        result: Ok((1234, false)),
+        result: Ok(FileProbe {
+            size: 1234,
+            is_dir: false,
+            kind: UploadKind::Photo {
+                width: 640,
+                height: 480,
+            },
+        }),
     }));
     let _ = app.update(Message::Ui(Ui::SendPendingFile));
     assert!(app.pending_file.is_none());
@@ -1399,7 +1481,6 @@ fn wait_until_gone(path: &std::path::Path) -> bool {
 #[test]
 fn pasted_image_gets_the_attach_preview_and_caption_flow() {
     use ferrogram::clipboard;
-    use ferrogram::net::UploadKind;
     let dir = tempfile::tempdir().unwrap();
     let mut app = signed_in_app();
     app.config.cache_dir = dir.path().to_path_buf();
@@ -1411,13 +1492,20 @@ fn pasted_image_gets_the_attach_preview_and_caption_flow() {
     let _ = app.update(Message::Done(Done::PasteSaved(Ok(path.clone()))));
     let _ = app.update(Message::Done(Done::FileStat {
         path: path.clone(),
-        result: Ok((png.len() as u64, false)),
+        result: Ok(FileProbe {
+            size: png.len() as u64,
+            is_dir: false,
+            kind: upload::classify(&path),
+        }),
     }));
     let f = app.pending_file.clone().expect("preview shown");
     assert!(f.temp, "pasted images are temporary files");
     assert_eq!(
         f.kind,
-        UploadKind::Photo,
+        UploadKind::Photo {
+            width: 32,
+            height: 32
+        },
         "sent as a photo, like the picker"
     );
 
@@ -1441,7 +1529,11 @@ fn pasted_image_gets_the_attach_preview_and_caption_flow() {
     let path2 = clipboard::save_pasted(&app.config.paste_dir(), &png).unwrap();
     let _ = app.update(Message::Done(Done::FileStat {
         path: path2.clone(),
-        result: Ok((png.len() as u64, false)),
+        result: Ok(FileProbe {
+            size: png.len() as u64,
+            is_dir: false,
+            kind: upload::classify(&path2),
+        }),
     }));
     assert!(app.pending_file.is_some());
     let _ = app.update(Message::Ui(Ui::Escape));
