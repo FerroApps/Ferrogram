@@ -181,6 +181,8 @@ pub enum Ui {
     CloseSettings,
     SetCloseToTray(bool),
     SetStartMinimized(bool),
+    /// Settings → Language.
+    SetLanguage(crate::i18n::LangPref),
     SetAutostart(bool),
     DismissToast,
     // updates (src/update, app/updates.rs)

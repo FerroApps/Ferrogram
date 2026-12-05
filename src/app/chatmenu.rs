@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::i18n::{tr, trf};
 use crate::model::{CHANNEL_OFFSET, Chat, ChatId, ChatKind, Member, Message, MessageId};
 
 /// Results requested per `messages.search` page.
@@ -141,45 +142,46 @@ impl Confirm {
 
     pub fn title(&self, kind: ChatKind) -> String {
         match self {
-            Self::ClearHistory { .. } => "Clear history".into(),
-            Self::DeleteChat { .. } => "Delete chat".into(),
-            Self::Leave { .. } if kind == ChatKind::Channel => "Leave channel".into(),
-            Self::Leave { .. } => "Leave group".into(),
-            Self::DeleteMessages { ids, .. } if ids.len() == 1 => "Delete message".into(),
-            Self::DeleteMessages { .. } => "Delete messages".into(),
+            Self::ClearHistory { .. } => tr("Clear history").into(),
+            Self::DeleteChat { .. } => tr("Delete chat").into(),
+            Self::Leave { .. } if kind == ChatKind::Channel => tr("Leave channel").into(),
+            Self::Leave { .. } => tr("Leave group").into(),
+            Self::DeleteMessages { ids, .. } if ids.len() == 1 => tr("Delete message").into(),
+            Self::DeleteMessages { .. } => tr("Delete messages").into(),
         }
     }
 
     pub fn body(&self, kind: ChatKind, title: &str) -> String {
         match self {
-            Self::ClearHistory { .. } => {
-                format!("Delete all messages in the chat with {title}? This can't be undone.")
-            }
-            Self::DeleteChat { .. } => {
-                format!(
-                    "Delete the chat with {title}? The messages are removed from this chat list."
-                )
-            }
+            Self::ClearHistory { .. } => trf(
+                tr("Delete all messages in the chat with {title}? This can't be undone."),
+                &[("title", &title)],
+            ),
+            Self::DeleteChat { .. } => trf(
+                tr("Delete the chat with {title}? The messages are removed from this chat list."),
+                &[("title", &title)],
+            ),
             Self::Leave { .. } if kind == ChatKind::Channel => {
-                format!("Leave the channel {title}?")
+                trf(tr("Leave the channel {title}?"), &[("title", &title)])
             }
-            Self::Leave { .. } => format!("Leave the group {title}?"),
+            Self::Leave { .. } => trf(tr("Leave the group {title}?"), &[("title", &title)]),
             Self::DeleteMessages { ids, .. } if ids.len() == 1 => {
-                "Delete this message? This can't be undone.".into()
+                tr("Delete this message? This can't be undone.").into()
             }
-            Self::DeleteMessages { ids, .. } => {
-                format!("Delete {} messages? This can't be undone.", ids.len())
-            }
+            Self::DeleteMessages { ids, .. } => trf(
+                tr("Delete {count} messages? This can't be undone."),
+                &[("count", &ids.len())],
+            ),
         }
     }
 
     pub fn accept_label(&self, kind: ChatKind) -> &'static str {
         match self {
-            Self::ClearHistory { .. } => "Clear history",
-            Self::DeleteChat { .. } => "Delete chat",
-            Self::Leave { .. } if kind == ChatKind::Channel => "Leave channel",
-            Self::Leave { .. } => "Leave group",
-            Self::DeleteMessages { .. } => "Delete",
+            Self::ClearHistory { .. } => tr("Clear history"),
+            Self::DeleteChat { .. } => tr("Delete chat"),
+            Self::Leave { .. } if kind == ChatKind::Channel => tr("Leave channel"),
+            Self::Leave { .. } => tr("Leave group"),
+            Self::DeleteMessages { .. } => tr("Delete"),
         }
     }
 }
@@ -394,13 +396,15 @@ impl ChatSearch {
         }
         match self.index {
             Some(i) => format!(
-                "{} of {}{}",
-                i + 1,
-                self.results.len(),
+                "{}{}",
+                trf(
+                    tr("{index} of {total}"),
+                    &[("index", &(i + 1)), ("total", &self.results.len())],
+                ),
                 if self.exhausted { "" } else { "+" }
             ),
-            None if self.searching => "Searching…".to_owned(),
-            None if self.searched => "No results".to_owned(),
+            None if self.searching => tr("Searching…").to_owned(),
+            None if self.searched => tr("No results").to_owned(),
             None => String::new(),
         }
     }

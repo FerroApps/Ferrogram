@@ -10,6 +10,7 @@ use super::icons::Icon;
 use super::theme::{self, FONT_SEMIBOLD};
 use super::widgets::{avatar, avatar_photo, badge, emoji_line, emoji_plain, emoji_title, icon};
 use crate::app::{App, Message, Ui};
+use crate::i18n::tr;
 use crate::model::{Chat, ChatKind, ConnState, GlobalHit, Message as ChatMessage, SendState};
 use iced::widget::text::Wrapping;
 
@@ -21,7 +22,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let search = container(
         row![
             icon(Icon::Search, 16.0, p.text_muted),
-            text_input("Search", &app.sidebar_query)
+            text_input(tr("Search"), &app.sidebar_query)
                 .on_input(|s| Message::Ui(Ui::SidebarSearch(s)))
                 .padding([6, 4])
                 .size(m.font_m)
@@ -67,7 +68,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         if app.folders.current().is_some() && none && !app.dialogs_loading {
             list = list.push(
                 container(
-                    text("No chats in this folder")
+                    text(tr("No chats in this folder"))
                         .size(m.font_s)
                         .color(p.text_muted),
                 )
@@ -78,18 +79,22 @@ pub fn view(app: &App) -> Element<'_, Message> {
         }
     } else {
         let chats = app.chats.filter(&app.sidebar_query);
-        list = list.push(section(app, "Chats"));
+        list = list.push(section(app, tr("Chats")));
         if chats.is_empty() {
             list = list.push(
-                container(text("No chats found").size(m.font_s).color(p.text_muted))
-                    .padding([10, 16]),
+                container(
+                    text(tr("No chats found"))
+                        .size(m.font_s)
+                        .color(p.text_muted),
+                )
+                .padding([10, 16]),
             );
         }
         for c in chats {
             list = list.push(chat_row(app, c));
         }
         if !app.sidebar_messages.is_empty() {
-            list = list.push(section(app, "Messages"));
+            list = list.push(section(app, tr("Messages")));
             for msg in &app.sidebar_messages {
                 if let Some(c) = app.chats.get(msg.chat_id) {
                     list = list.push(message_result_row(app, c, msg));
@@ -97,20 +102,21 @@ pub fn view(app: &App) -> Element<'_, Message> {
             }
         }
         if !app.sidebar_global.is_empty() {
-            list = list.push(section(app, "Global search results"));
+            list = list.push(section(app, tr("Global search results")));
             for hit in &app.sidebar_global {
                 list = list.push(global_result_row(app, hit));
             }
         } else if app.global_searching {
             list = list.push(
-                container(text("Searching…").size(m.font_s).color(p.text_muted)).padding([10, 16]),
+                container(text(tr("Searching…")).size(m.font_s).color(p.text_muted))
+                    .padding([10, 16]),
             );
         }
     }
 
     if app.dialogs_loading && app.sidebar_query.trim().is_empty() {
         list = list.push(
-            container(text("Loading…").size(m.font_s).color(p.text_muted))
+            container(text(tr("Loading…")).size(m.font_s).color(p.text_muted))
                 .width(Length::Fill)
                 .align_x(Alignment::Center)
                 .padding([10, 16]),
@@ -121,9 +127,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
         ConnState::Connected => Space::new().height(0).into(),
         c => container(
             text(match c {
-                ConnState::Connecting => "Connecting…",
-                ConnState::Reconnecting { .. } => "Waiting for network…",
-                _ => "Offline — showing cached chats",
+                ConnState::Connecting => tr("Connecting…"),
+                ConnState::Reconnecting { .. } => tr("Waiting for network…"),
+                _ => tr("Offline — showing cached chats"),
             })
             .size(m.font_s)
             .color(p.text_secondary),
@@ -144,17 +150,17 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center),
-                button(text("Chat folders").size(m.font_m))
+                button(text(tr("Chat folders")).size(m.font_m))
                     .width(Length::Fill)
                     .padding([8, 10])
                     .on_press(Message::Ui(Ui::OpenFolders))
                     .style(theme::menu_item(p, false)),
-                button(text("Settings").size(m.font_m))
+                button(text(tr("Settings")).size(m.font_m))
                     .width(Length::Fill)
                     .padding([8, 10])
                     .on_press(Message::Ui(Ui::OpenSettings))
                     .style(theme::menu_item(p, false)),
-                button(text("Log out").size(m.font_m))
+                button(text(tr("Log out")).size(m.font_m))
                     .width(Length::Fill)
                     .padding([8, 10])
                     .on_press(Message::Ui(Ui::LogOut))
@@ -237,7 +243,7 @@ fn folder_strip(app: &App) -> Element<'_, Message> {
         .filter(|c| !c.muted)
         .map(|c| c.unread_count)
         .sum();
-    let mut tabs = row![tab(None, "All chats".into(), all_unread)]
+    let mut tabs = row![tab(None, tr("All chats").into(), all_unread)]
         .spacing(2)
         .align_y(Alignment::Center);
     for f in &app.folders.list {
@@ -269,8 +275,8 @@ fn folder_strip(app: &App) -> Element<'_, Message> {
         col = col.push(
             container(
                 column![
-                    item("Edit folder", Ui::FolderEdit(f.id), false),
-                    item("Delete folder…", Ui::FolderDeleteAsk(f.id), true),
+                    item(tr("Edit folder"), Ui::FolderEdit(f.id), false),
+                    item(tr("Delete folder…"), Ui::FolderDeleteAsk(f.id), true),
                 ]
                 .spacing(0),
             )
@@ -292,7 +298,7 @@ fn chat_entry<'a>(app: &'a App, c: &'a Chat) -> Element<'a, Message> {
     let (p, m) = (t.palette, t.metrics);
     let mut items = column![
         container(
-            text("Add to folder")
+            text(tr("Add to folder"))
                 .size(m.font_s)
                 .font(FONT_SEMIBOLD)
                 .color(p.text_secondary)
@@ -329,7 +335,7 @@ fn chat_entry<'a>(app: &'a App, c: &'a Chat) -> Element<'a, Message> {
         button(
             row![
                 Space::new().width(17),
-                text("New folder…").size(m.font_m).color(p.link)
+                text(tr("New folder…")).size(m.font_m).color(p.link)
             ]
             .spacing(12),
         )
@@ -427,7 +433,7 @@ fn chat_row<'a>(app: &'a App, c: &'a Chat) -> Element<'a, Message> {
         );
     } else if let Some(draft) = &c.draft {
         // Like Telegram Desktop: a red "Draft:" label before the text.
-        preview_row = preview_row.push(text("Draft: ").size(m.font_m).color(if selected {
+        preview_row = preview_row.push(text(tr("Draft: ")).size(m.font_m).color(if selected {
             fg
         } else {
             p.danger
@@ -444,7 +450,7 @@ fn chat_row<'a>(app: &'a App, c: &'a Chat) -> Element<'a, Message> {
     } else if let Some(last) = &c.last_message {
         let prefix =
             if last.outgoing && c.kind != ChatKind::SavedMessages && c.kind != ChatKind::Channel {
-                Some("You".to_owned())
+                Some(tr("You").to_owned())
             } else if c.kind == ChatKind::Group {
                 last.sender_name
                     .as_ref()

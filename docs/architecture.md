@@ -427,3 +427,33 @@ The in-app updater lives in `src/update/` (no iced types) and is driven by
   `tests/updater.rs` runs check + install against a local HTTP server and a
   temp install.sh layout; `tests/update_flow.rs` drives the real `App`;
   `tests/instance_release.rs` covers the socket hand-off.
+
+### 11.9 Translations (English and Spanish)
+
+`src/i18n/`: English is the source language, the catalog `src/i18n/es.rs`
+(`pub static ES: &[(&str, &str)]`) maps each English literal to its Spanish
+text. No new crate; the language is one global (`AtomicU8`) read on every
+`tr` call, so Settings changes apply on the next view.
+
+* `tr("Chats")` returns the text for the current language (or the key).
+  `trf(tr("{count} members"), &[("count", &n)])` fills `{name}`
+  placeholders. Translate whole sentences; plurals are separate strings.
+* `tr_text(s)` translates a stored label only when it equals a catalog key
+  exactly (service messages, media labels); other text is left alone.
+* Choice: `settings.ini` `language = system | en | es` (`prefs.rs`,
+  `LangPref`). `system` resolves at startup: `FERRO_LANG` (screenshots,
+  tests), then `LC_ALL`, `LC_MESSAGES`, `LANG`; `es*` means Spanish. Windows
+  has no locale lookup (no `windows-sys` dependency): env or English.
+* Settings → Language (`ui/settings.rs`) sends `Ui::SetLanguage`; the app
+  sets the language and resends the tray model (its labels are not in the
+  model's comparison).
+* Not translated on purpose: logs and tracing, protocol and TL names, ids,
+  keys, env vars, CLI `--help`/`--version`, test fixtures, `mock.rs` demo
+  content, brand names, theme names, and anything Telegram or a user wrote.
+* Limits: text the app stores when it converts Telegram data (service
+  messages, dynamic labels such as "Venue: …") is translated when it is
+  converted, so an already-cached label keeps its language until it is
+  reloaded; the chat title "Saved Messages" follows the same rule.
+* Tests (`i18n::tests`): no duplicate keys, no empty values, placeholders
+  match, and a scan of `src/` for `tr("…")` literals that fails if one has no
+  catalog entry.

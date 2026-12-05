@@ -2,6 +2,7 @@
 //! tasks, owns the per-call media engine and audio streams, and feeds engine
 //! events back into the reducer. Nothing here runs while there is no call.
 
+use crate::i18n::tr;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
@@ -142,7 +143,7 @@ impl App {
         match ui {
             Ui::CallStart(peer) => {
                 if self.calls.is_busy() {
-                    self.toast = Some("You are already in a call.".into());
+                    self.toast = Some(tr("You are already in a call.").into());
                     return Task::none();
                 }
                 let cmds = self.calls.start(peer, now());
@@ -279,7 +280,7 @@ impl App {
                 warn!(error = %e, "call setup failed");
                 let text = match &e {
                     crate::error::Error::Protocol(p) if p.contains("PRIVACY") => {
-                        "This user does not accept calls from you.".to_owned()
+                        tr("This user does not accept calls from you.").to_owned()
                     }
                     other => other.user_message(),
                 };
@@ -313,7 +314,7 @@ impl App {
                     return drop_media(media);
                 }
                 if media.audio.is_none() {
-                    self.toast = Some("No microphone or speaker available.".into());
+                    self.toast = Some(tr("No microphone or speaker available.").into());
                 }
                 if let Some(s) = self.calls.session.as_mut() {
                     media
@@ -396,7 +397,7 @@ impl App {
                     .get(peer)
                     .map(|c| c.title.clone())
                     .or_else(|| self.user_names.get(&peer).cloned())
-                    .unwrap_or_else(|| "Unknown".into());
+                    .unwrap_or_else(|| tr("Unknown").into());
                 // Like the official apps, a call rings even in a muted chat
                 // or while notifications are muted: mute settings cover
                 // messages; who may call is the server-side privacy setting
@@ -404,7 +405,7 @@ impl App {
                 if self.config.notifications {
                     crate::desktop::notify(crate::desktop::Toast {
                         title: name,
-                        body: "Incoming call".into(),
+                        body: tr("Incoming call").into(),
                         chat: Some(peer),
                         silent: false,
                     });

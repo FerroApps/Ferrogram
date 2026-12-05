@@ -287,26 +287,42 @@ impl Updater {
 
     /// Settings' status line.
     pub fn status(&self) -> String {
+        use crate::i18n::{tr, trf};
         let name = crate::config::APP_NAME;
         match &self.phase {
-            Phase::Checking { .. } => "Checking for updates…".into(),
+            Phase::Checking { .. } => tr("Checking for updates…").into(),
             Phase::Downloading { done, total } => match total {
-                Some(t) if *t > 0 => format!(
-                    "Downloading… {} of {} MB",
-                    done / 1_048_576,
-                    t.div_ceil(1_048_576)
+                Some(t) if *t > 0 => trf(
+                    tr("Downloading… {done} of {total} MB"),
+                    &[
+                        ("done", &(done / 1_048_576)),
+                        ("total", &(t.div_ceil(1_048_576))),
+                    ],
                 ),
-                _ => format!("Downloading… {} MB", done / 1_048_576),
+                _ => trf(
+                    tr("Downloading… {done} MB"),
+                    &[("done", &(done / 1_048_576))],
+                ),
             },
-            Phase::Verifying => "Verifying the download…".into(),
-            Phase::Installing => "Installing…".into(),
-            Phase::Installed(v) => format!("{name} {v} is installed. Restart to finish."),
-            Phase::InstallFailed(e) => format!("Update failed: {e}"),
-            Phase::CheckFailed(e) => format!("Could not check for updates: {e}"),
+            Phase::Verifying => tr("Verifying the download…").into(),
+            Phase::Installing => tr("Installing…").into(),
+            Phase::Installed(v) => trf(
+                tr("{app} {version} is installed. Restart to finish."),
+                &[("app", &name), ("version", &v)],
+            ),
+            Phase::InstallFailed(e) => trf(tr("Update failed: {error}"), &[("error", &e)]),
+            Phase::CheckFailed(e) => {
+                trf(tr("Could not check for updates: {error}"), &[("error", &e)])
+            }
             _ => match &self.latest {
-                Some(r) => format!("{name} {} is available", r.version),
-                None if !self.network => "Update checks are off in demo mode".into(),
-                None if self.phase == Phase::UpToDate => format!("{name} is up to date"),
+                Some(r) => trf(
+                    tr("{app} {version} is available"),
+                    &[("app", &name), ("version", &r.version)],
+                ),
+                None if !self.network => tr("Update checks are off in demo mode").into(),
+                None if self.phase == Phase::UpToDate => {
+                    trf(tr("{app} is up to date"), &[("app", &name)])
+                }
                 None => String::new(),
             },
         }

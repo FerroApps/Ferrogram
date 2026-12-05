@@ -80,3 +80,4 @@ a `v*` tag push also releases.
 - Updater downloads/checks run on `std::thread`s spawned inside the task's future, never `spawn_blocking`
   (tokio waits for its blocking pool at exit) and never when a test drops the task. Install paths
   must match `install.sh`; keep both in sync. The updater never touches the API credentials.
+- UI text is translated: wrap every user-visible literal as `i18n::tr("…")` (whole sentences, `trf(tr("{count} members"), &[("count", &n)])` for values, separate plural strings), then add the Spanish line to `src/i18n/es.rs`; the `every_source_string_is_translated` test fails until you do. Logs, protocol strings and ids stay English.
