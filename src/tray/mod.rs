@@ -170,7 +170,7 @@ mod tests {
     fn requests(menu: &[Entry]) -> Vec<Remote> {
         menu.iter()
             .filter_map(|e| match e {
-                Entry::Item { request, .. } | Entry::Check { request, .. } => Some(*request),
+                Entry::Item { request, .. } | Entry::Check { request, .. } => Some(request.clone()),
                 Entry::Separator => None,
             })
             .collect()

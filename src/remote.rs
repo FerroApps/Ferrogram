@@ -1,5 +1,6 @@
 //! Requests that reach the app from outside its window: the tray icon, a
-//! second launch of the program, a clicked notification.
+//! second launch of the program, a clicked notification, a file drag on a
+//! native Wayland window (`crate::wayland_dnd`).
 //!
 //! Those sources live on their own threads or D-Bus tasks and know nothing
 //! about iced. They all call [`send`]; the app drains the queue through the
@@ -21,7 +22,7 @@ pub enum MuteRequest {
 }
 
 /// Something asked the app to do something without touching the window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Remote {
     /// Tray left click: show the window, or hide it when it is visible.
     Toggle,
@@ -38,6 +39,9 @@ pub enum Remote {
     TrayLost,
     /// The StatusNotifierWatcher is back.
     TrayBack,
+    /// Files dragged over / dropped on a native Wayland window
+    /// (`crate::wayland_dnd`; winit reports them everywhere else).
+    Dnd(crate::wayland_dnd::DndEvent),
 }
 
 type Shared = (

@@ -212,6 +212,10 @@ pub struct App {
     pub window: WindowState,
     /// The one window while it is open (the app is an `iced::daemon`).
     pub window_id: Option<window::Id>,
+    /// Native Wayland drag and drop for the open window (`None` elsewhere:
+    /// X11 / XWayland, Windows and macOS get winit's own drop events).
+    /// Dropped with the window, so winit's display is never used after it.
+    pub dnd: Option<Arc<crate::wayland_dnd::DropTarget>>,
     /// Last size and position, restored when the window is shown again.
     pub geometry: Geometry,
     pub tray: Option<TrayHandle>,
@@ -375,6 +379,7 @@ impl App {
             prefs,
             window: WindowState::new(prefs.close_to_tray),
             window_id: None,
+            dnd: None,
             geometry,
             tray: None,
             tray_sent: None,
@@ -487,10 +492,17 @@ impl App {
         self.window_id = Some(id);
         opened.then(move |id| {
             let opened = Task::done(Message::Done(Done::WindowOpened(id)));
+            // File drops on native Wayland (no-op elsewhere: winit has them).
+            let dnd = window::run(id, |w| {
+                crate::wayland_dnd::DropTarget::attach(w, |ev| {
+                    crate::remote::send(Remote::Dnd(ev));
+                })
+            })
+            .and_then(move |t| Task::done(Message::Done(Done::DropTarget(id, Arc::new(t)))));
             if raise {
-                Task::batch([window::gain_focus(id), opened])
+                Task::batch([window::gain_focus(id), opened, dnd])
             } else {
-                opened
+                Task::batch([opened, dnd])
             }
         })
     }
@@ -502,6 +514,7 @@ impl App {
         let Some(id) = self.window_id.take() else {
             return Task::none();
         };
+        self.dnd = None;
         self.focused = false;
         self.viewer = None;
         self.menu_for = None;
@@ -546,6 +559,7 @@ impl App {
         // A download in progress stops at its next chunk (its thread never
         // holds up the exit).
         self.updater.cancel();
+        self.dnd = None;
         match self.tray.take() {
             Some(tray) => {
                 Task::future(async move { tray.shutdown().await }).then(|()| iced::exit())
@@ -617,6 +631,26 @@ impl App {
         )
     }
 
+    /// A native Wayland drag (see [`crate::wayland_dnd`]): a drop becomes
+    /// the same `Ui::FileDropped` per file that winit's `FileDropped` gives
+    /// on X11 / XWayland, Windows and macOS. Hover / leave are ignored, as
+    /// winit's `FileHovered` / `FilesHoveredLeft` are (there is no overlay).
+    fn on_wayland_drop(&mut self, ev: crate::wayland_dnd::DndEvent) -> Task<Message> {
+        use crate::wayland_dnd::DndEvent;
+        match ev {
+            DndEvent::Dropped(paths) => {
+                tracing::debug!(files = paths.len(), "wayland drop");
+                Task::batch(
+                    paths
+                        .into_iter()
+                        .map(|p| self.update_ui(Ui::FileDropped(p)))
+                        .collect::<Vec<_>>(),
+                )
+            }
+            DndEvent::Hovered | DndEvent::Left => Task::none(),
+        }
+    }
+
     fn on_remote(&mut self, request: Remote) -> Task<Message> {
         match request {
             Remote::Mute(m) => {
@@ -631,10 +665,15 @@ impl App {
             Remote::ToggleStartMinimized => {
                 self.update_ui(Ui::SetStartMinimized(!self.prefs.start_minimized))
             }
+            Remote::Dnd(ev) => self.on_wayland_drop(ev),
             other => {
+                let chat = match other {
+                    Remote::Show { chat } => chat,
+                    _ => None,
+                };
                 let action = self.window.handle(other);
                 let mut tasks = vec![self.apply_window(action)];
-                if let Remote::Show { chat: Some(chat) } = other
+                if let Some(chat) = chat
                     && self.chats.get(chat).is_some()
                 {
                     tasks.push(self.update_ui(Ui::SelectChat(chat)));
@@ -3429,6 +3468,13 @@ impl App {
             }
             Done::WindowOpened(id) => {
                 window::scale_factor(id).map(|f| Message::Ui(Ui::Rescaled(f)))
+            }
+            Done::DropTarget(id, target) => {
+                // A target for a window closed in the meantime is dropped here.
+                if Some(id) == self.window_id {
+                    self.dnd = Some(target);
+                }
+                Task::none()
             }
             Done::AutostartSet(Ok(on)) => {
                 self.autostart = on;

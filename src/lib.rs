@@ -25,3 +25,4 @@ pub mod tray;
 pub mod ui;
 pub mod update;
 pub mod upload;
+pub mod wayland_dnd;

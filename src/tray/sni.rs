@@ -103,7 +103,7 @@ impl ksni::Tray for FerroTray {
                 Entry::Separator => MenuItem::Separator,
                 Entry::Item { label, request } => menu::StandardItem {
                     label,
-                    activate: Box::new(move |t: &mut Self| (t.sink)(request)),
+                    activate: Box::new(move |t: &mut Self| (t.sink)(request.clone())),
                     ..Default::default()
                 }
                 .into(),
@@ -114,7 +114,7 @@ impl ksni::Tray for FerroTray {
                 } => menu::CheckmarkItem {
                     label,
                     checked,
-                    activate: Box::new(move |t: &mut Self| (t.sink)(request)),
+                    activate: Box::new(move |t: &mut Self| (t.sink)(request.clone())),
                     ..Default::default()
                 }
                 .into(),

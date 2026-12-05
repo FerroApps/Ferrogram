@@ -145,7 +145,7 @@ impl WindowState {
                 self.tray_back();
                 Action::None
             }
-            Remote::Mute(_) | Remote::ToggleStartMinimized => Action::None,
+            Remote::Mute(_) | Remote::ToggleStartMinimized | Remote::Dnd(_) => Action::None,
         }
     }
 }
