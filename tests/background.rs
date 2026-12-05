@@ -267,3 +267,25 @@ fn window_geometry_is_remembered_for_the_next_show() {
     assert_eq!(app.geometry.size, (1400.0, 900.0));
     assert_eq!(app.geometry.position, Some((120.0, 80.0)));
 }
+
+#[test]
+fn a_native_wayland_drop_is_handled_like_winits_file_dropped() {
+    use ferrogram::wayland_dnd::DndEvent;
+    use std::path::PathBuf;
+    // No chat open: the same answer as a winit `FileDropped` (X11).
+    let mut x11 = app_with_tray();
+    ui(&mut x11, Ui::FileDropped(PathBuf::from("/tmp/a.png")));
+    let mut wayland = app_with_tray();
+    remote(&mut wayland, Remote::Dnd(DndEvent::Hovered));
+    assert!(wayland.toast.is_none(), "hovering does nothing");
+    remote(
+        &mut wayland,
+        Remote::Dnd(DndEvent::Dropped(vec![PathBuf::from("/tmp/a.png")])),
+    );
+    assert!(wayland.toast.is_some());
+    assert_eq!(wayland.toast, x11.toast);
+    // Drag events never touch the window state machine.
+    remote(&mut wayland, Remote::Dnd(DndEvent::Left));
+    assert!(wayland.window_id.is_some() && wayland.window.open);
+    assert!(wayland.dnd.is_none(), "no Wayland window in tests");
+}

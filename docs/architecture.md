@@ -272,7 +272,18 @@ Keyboard: `Enter` sends, `Esc` closes the top-most layer (menu → viewer →
 context menu → emoji → reply/edit → in-chat search → sidebar search).
 Right-click a bubble for the context menu (reactions, Reply, Edit, Copy,
 Delete); double-click a bubble to reply. Files can be attached with the
-paperclip (XDG portal file chooser) or dropped onto the window.
+paperclip (XDG portal file chooser) or dropped onto the window. Drops come
+from winit (`window::Event::FileDropped`) on X11 / XWayland, Windows and
+macOS; winit 0.30 has none on native Wayland, so there `src/wayland_dnd/`
+(shared with Ferrochat, copied as is) puts a `wl_data_device` on winit's own
+`wl_display` (second wayland-client connection object, own event queue, own
+thread: `prepare_read` + `poll` with a stop pipe) and sends
+`Remote::Dnd(DndEvent)` through `remote::send`. `DropTarget::attach`
+returns `None` unless the window is native Wayland (no double delivery);
+the target is attached when the window opens (`window::run`), held in
+`App::dnd` and dropped when the window closes or the app quits (its `Drop`
+waits, bounded, for the thread). A drop becomes one `Ui::FileDropped` per
+file, like winit's; hover / leave are ignored (there is no drop overlay).
 
 ### 11.3 Palette (Telegram Desktop "Night", recreated by eye)
 
@@ -309,7 +320,8 @@ colours chosen by `id % 7`.
   Tooltip `Ferrogram - N unread`; status NeedsAttention while unmuted chats
   have unread messages.
 * `remote.rs`: process-wide queue for requests from the tray, second launch
-  (`instance.rs`, abstract Unix socket, Linux) and notification clicks.
+  (`instance.rs`, abstract Unix socket, Linux), notification clicks and
+  native Wayland file drags (`wayland_dnd`, §11.2).
 * `prefs.rs`: `settings.ini` (close_to_tray, start_minimized, mute).
   `autostart.rs`: `~/.config/autostart/dev.ferro.ferrogram.desktop` with
   `--minimized`; the file is the setting. Mock mode writes neither.

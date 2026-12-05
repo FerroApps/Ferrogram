@@ -363,6 +363,11 @@ pub enum Done {
     /// The tray registration finished (the text is the failure reason).
     TrayReady(Result<crate::tray::TrayHandle, String>),
     WindowOpened(iced::window::Id),
+    /// Native Wayland drag and drop is listening on this window.
+    DropTarget(
+        iced::window::Id,
+        std::sync::Arc<crate::wayland_dnd::DropTarget>,
+    ),
     /// Autostart was switched; carries the state now on disk.
     AutostartSet(Result<bool, Error>),
     Screenshot(iced::window::Screenshot),
