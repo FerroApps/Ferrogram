@@ -193,7 +193,10 @@ fn iso_brand(b: &[u8]) -> IsoBrand {
         .chain(
             b.get(16..ftyp_len.min(b.len()))
                 .unwrap_or_default()
-                .chunks_exact(4),
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| c.as_slice()),
         )
         .collect();
     let major = brands[0];
