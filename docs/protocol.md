@@ -74,6 +74,28 @@ is applied to every non-channel chat, as Telegram specifies.
 Fixtures in `tests/tl_conversion.rs` are serialised to MTProto bytes and
 parsed back before conversion, so the deserialiser is exercised too.
 
+## Sending files
+
+Picked, dropped and pasted files all end in `Done::FileStat`, whose task runs
+`upload::classify` on the blocking pool (header reads only: up to 256 KiB from
+the start, the MP4 `moov` box, 64 KiB from the end of an Ogg file). The
+format comes from the magic bytes; the extension only settles a bare MP3
+frame sync.
+
+| Content | `UploadKind` | Sent as |
+|---|---|---|
+| JPEG / PNG / WebP (not animated), <= 10 MB, w + h <= 10000, ratio <= 20:1 | `Photo` | `inputMediaUploadedPhoto` |
+| MP4 / M4V / MOV (`ftyp` with a video track) | `Video` | document, `video/mp4` or `video/quicktime`, `documentAttributeVideo` (duration from `mvhd`, display size from `tkhd` incl. 90-degree rotation, `supports_streaming` when `moov` precedes `mdat`) |
+| GIF | `Animation` | document, `image/gif`, `documentAttributeAnimated` (Telegram converts it to a silent MP4 loop) |
+| MP3, FLAC, Ogg Opus/Vorbis/FLAC, M4A / audio-only MP4 | `Audio` | document, `documentAttributeAudio` (duration from Xing/VBRI or CBR, STREAMINFO, last Ogg granule, `mvhd`) |
+| anything else, animated PNG/WebP, HEIF/AVIF, WebM/MKV, Ogg Theora, photos over the limits | `Document` | `force_file` document (grammers `InputMessage::file`) |
+
+WebM/Matroska stay files: Telegram's clients only play MP4/QuickTime inline.
+The attach bar offers "Send as file instead" for any media kind
+(`Ui::TogglePendingAsFile`). The raw `InputMedia` is built in
+`net::types::media_document`; the optimistic bubble of a photo is a photo
+placeholder of the right shape.
+
 ## Round 2 features
 
 * **Avatars.** `Chat.photo_id` comes from the dialog's peer (store migration
