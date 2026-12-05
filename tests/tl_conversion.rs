@@ -10,8 +10,8 @@ use ferrogram::model::{
 use ferrogram::net::Event;
 use ferrogram::net::types::{
     dialog_info, event_from_update, event_from_update_as, folder_from_tl, folder_to_tl,
-    folders_from_tl, largest_size, members_from_channel, members_from_chat_full, message_from_tl,
-    messages_from_tl, notify_from_tl, peer_to_chat_id, rpc_error, shared_filter,
+    folders_from_tl, largest_size, media_document, members_from_channel, members_from_chat_full,
+    message_from_tl, messages_from_tl, notify_from_tl, peer_to_chat_id, rpc_error, shared_filter,
     shared_item_from_tl, shared_page_from_tl, user_input_peers, utf16_slice,
 };
 use grammers_client::tl;
@@ -1664,4 +1664,74 @@ mod calls {
             "Declined call"
         );
     }
+}
+
+#[test]
+fn uploaded_media_carries_kind_attributes() {
+    use ferrogram::net::{AudioInfo, UploadKind, VideoInfo};
+    use tl::enums::DocumentAttribute as A;
+    let file = || {
+        tl::enums::InputFile::File(tl::types::InputFile {
+            id: 1,
+            parts: 1,
+            name: "x".into(),
+            md5_checksum: String::new(),
+        })
+    };
+    let doc = |kind: UploadKind| match media_document(file(), "clip.bin", &kind) {
+        Some(tl::enums::InputMedia::UploadedDocument(d)) => {
+            // Round-trip through the wire format.
+            let raw = tl::enums::InputMedia::UploadedDocument(d).to_bytes();
+            match tl::enums::InputMedia::from_bytes(&raw).unwrap() {
+                tl::enums::InputMedia::UploadedDocument(d) => d,
+                other => panic!("{other:?}"),
+            }
+        }
+        other => panic!("{other:?}"),
+    };
+
+    let v = doc(UploadKind::Video(VideoInfo {
+        mime: "video/mp4",
+        duration_ms: 2_500,
+        width: 0,
+        height: 0,
+        streaming: true,
+    }));
+    assert!(!v.force_file);
+    assert_eq!(v.mime_type, "video/mp4", "from the content, not the name");
+    match &v.attributes[..] {
+        [A::Video(a), A::Filename(f)] => {
+            assert!(a.supports_streaming && !a.round_message);
+            assert_eq!((a.duration, a.w, a.h), (2.5, 1, 1));
+            assert_eq!(f.file_name, "clip.bin");
+        }
+        other => panic!("{other:?}"),
+    }
+
+    let g = doc(UploadKind::Animation);
+    assert_eq!(g.mime_type, "image/gif");
+    assert!(matches!(g.attributes[..], [A::Animated, A::Filename(_)]));
+
+    let a = doc(UploadKind::Audio(AudioInfo {
+        mime: "audio/mpeg",
+        duration_ms: 61_900,
+    }));
+    match &a.attributes[..] {
+        [A::Audio(x), A::Filename(_)] => assert!(!x.voice && x.duration == 61),
+        other => panic!("{other:?}"),
+    }
+
+    // Photos and plain files are built by grammers.
+    assert!(
+        media_document(
+            file(),
+            "a.jpg",
+            &UploadKind::Photo {
+                width: 1,
+                height: 1
+            }
+        )
+        .is_none()
+    );
+    assert!(media_document(file(), "a.pdf", &UploadKind::Document).is_none());
 }

@@ -25,7 +25,7 @@ use tracing::{info, warn};
 
 use background::{Action, Geometry, WindowState};
 pub use chatmenu::ChatSearch;
-pub use message::{Done, Message, Ui};
+pub use message::{Done, FileProbe, Message, Ui};
 use state::{
     ChatList, ComposeMode, Conversation, Lru, PAGE, TypingStep, TypingThrottle, TypingTracker,
 };
@@ -97,13 +97,40 @@ impl SetupForm {
     }
 }
 
+/// The optimistic bubble for a file being sent: a photo placeholder of
+/// the right shape for photos, else a file row (the server's copy replaces
+/// it once sent).
+fn pending_media(file: &PendingFile) -> Media {
+    let mime = match file.kind {
+        UploadKind::Photo { width, height } => {
+            return Media::Photo {
+                id: 0,
+                width,
+                height,
+            };
+        }
+        UploadKind::Video(v) => v.mime,
+        UploadKind::Animation => "image/gif",
+        UploadKind::Audio(a) => a.mime,
+        UploadKind::Document => "",
+    };
+    Media::File {
+        name: file.name.clone(),
+        size: file.size,
+        mime: mime.into(),
+    }
+}
+
 /// A file waiting for the user to confirm sending (picker or drag & drop).
 #[derive(Debug, Clone)]
 pub struct PendingFile {
     pub path: PathBuf,
     pub name: String,
     pub size: u64,
+    /// How it will be sent: `detected`, or `Document` ("send as file").
     pub kind: UploadKind,
+    /// What [`crate::upload::classify`] found.
+    pub detected: UploadKind,
     /// A pasted image we wrote ourselves: deleted once sent or cancelled.
     pub temp: bool,
 }
@@ -1675,10 +1702,24 @@ impl App {
                 }
                 Task::perform(
                     async move {
-                        let r = tokio::fs::metadata(&path)
-                            .await
-                            .map(|m| (m.len(), m.is_dir()))
-                            .map_err(Error::from);
+                        let p = path.clone();
+                        // Header reads only (a few hundred KiB at most).
+                        let r = tokio::task::spawn_blocking(move || {
+                            let m = std::fs::metadata(&p)?;
+                            let kind = if m.is_dir() {
+                                UploadKind::Document
+                            } else {
+                                crate::upload::classify(&p)
+                            };
+                            Ok(FileProbe {
+                                size: m.len(),
+                                is_dir: m.is_dir(),
+                                kind,
+                            })
+                        })
+                        .await
+                        .map_err(|_| Error::Cancelled)
+                        .and_then(|r: std::io::Result<FileProbe>| r.map_err(Error::from));
                         (path, r)
                     },
                     |(path, result)| Message::Done(Done::FileStat { path, result }),
@@ -1689,6 +1730,16 @@ impl App {
                 Some(f) => self.send_file(f),
                 None => Task::none(),
             },
+            Ui::TogglePendingAsFile => {
+                if let Some(f) = self.pending_file.as_mut() {
+                    f.kind = if f.kind.is_media() {
+                        UploadKind::Document
+                    } else {
+                        f.detected
+                    };
+                }
+                Task::none()
+            }
             Ui::CancelPendingFile => {
                 self.drop_pending();
                 Task::none()
@@ -2468,11 +2519,7 @@ impl App {
         };
         let mut pending = ChatMessage::text(chat, 0, true, self.now_ts(), &caption);
         pending.reply_to = reply_to;
-        pending.media = Some(Media::File {
-            name: file.name.clone(),
-            size: file.size,
-            mime: String::new(),
-        });
+        pending.media = Some(pending_media(&file));
         let temp = match &mut self.conversation {
             Some(conv) => conv.push_pending(pending),
             None => return Task::none(),
@@ -3114,10 +3161,10 @@ impl App {
                 self.on_error(error)
             }
             Done::FileStat { path, result } => match result {
-                Ok((_, true)) => {
+                Ok(FileProbe { is_dir: true, .. }) => {
                     self.toast(tr("Folders can't be sent. Drop a file instead.").into())
                 }
-                Ok((size, false)) => {
+                Ok(FileProbe { size, kind, .. }) => {
                     self.drop_pending();
                     self.pending_file = Some(PendingFile {
                         temp: path.starts_with(self.config.paste_dir()),
@@ -3125,7 +3172,8 @@ impl App {
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_else(|| tr("file").into()),
-                        kind: UploadKind::for_path(&path),
+                        kind,
+                        detected: kind,
                         size,
                         path,
                     });
