@@ -58,7 +58,7 @@ a `v*` tag push also releases.
 ## Gotchas
 - Tray/instance/notification clicks reach the app only through `remote::send`;
   never call `App` from those threads. No tray host => closing must quit.
-- File drops: winit 0.30 has none on native Wayland, so `wayland_dnd` (self-contained, shared with Ferrochat)
+- File drops: winit 0.30 has none on native Wayland, so `wayland_dnd` (self-contained, shared with Ferrocord: keep both copies in step)
   adds a `wl_data_device` on winit's own `wl_display` (own queue + thread, stop pipe) and sends `Remote::Dnd`.
   `DropTarget::attach` (in `open_window` via `window::run`) is `None` off native Wayland (no double delivery);
   keep it in `App::dnd` only while the window lives (cleared in `close_window` / `quit`). A drop = one
