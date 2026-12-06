@@ -1,10 +1,9 @@
 # Architecture
 
-> Shared skeleton for the Ferro* family (Ferrogram, Ferrotune, Ferrocord,
-> Ferrochat). All four clients start from this document. Sections marked
-> **(app-specific)** are filled in per repository; everything else must stay
-> identical across the four repos so that a fix or convention in one applies
-> to all of them.
+> Shared skeleton for the Ferro* iced clients (Ferrogram, Ferrocord). Both
+> start from this document. Sections marked **(app-specific)** are filled in
+> per repository; everything else must stay identical across the two repos so
+> that a fix or convention in one applies to both.
 
 ## 1. Goals and budgets
 
@@ -275,7 +274,7 @@ Delete); double-click a bubble to reply. Files can be attached with the
 paperclip (XDG portal file chooser) or dropped onto the window. Drops come
 from winit (`window::Event::FileDropped`) on X11 / XWayland, Windows and
 macOS; winit 0.30 has none on native Wayland, so there `src/wayland_dnd/`
-(shared with Ferrochat, copied as is) puts a `wl_data_device` on winit's own
+(shared with Ferrocord, copied as is; keep both copies in step) puts a `wl_data_device` on winit's own
 `wl_display` (second wayland-client connection object, own event queue, own
 thread: `prepare_read` + `poll` with a stop pipe) and sends
 `Remote::Dnd(DndEvent)` through `remote::send`. `DropTarget::attach`
