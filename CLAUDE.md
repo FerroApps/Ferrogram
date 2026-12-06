@@ -58,6 +58,11 @@ a `v*` tag push also releases.
 ## Gotchas
 - Tray/instance/notification clicks reach the app only through `remote::send`;
   never call `App` from those threads. No tray host => closing must quit.
+- File drops: winit 0.30 has none on native Wayland, so `wayland_dnd` (self-contained, shared with Ferrocord: keep both copies in step)
+  adds a `wl_data_device` on winit's own `wl_display` (own queue + thread, stop pipe) and sends `Remote::Dnd`.
+  `DropTarget::attach` (in `open_window` via `window::run`) is `None` off native Wayland (no double delivery);
+  keep it in `App::dnd` only while the window lives (cleared in `close_window` / `quit`). A drop = one
+  `Ui::FileDropped` per file, exactly like winit's `FileDropped` on X11 / XWayland.
 - Keep iced default features (x11/wayland backends); `default-features=false` breaks softbuffer.
 - `grammers-session` default features pull `libsql` (second SQLite, plain-text session): keep them off.
 - `history` scrollable is `anchor_bottom`: offset 0 = newest; "top" math is in `state::distance_from_top`.
@@ -80,3 +85,4 @@ a `v*` tag push also releases.
 - Updater downloads/checks run on `std::thread`s spawned inside the task's future, never `spawn_blocking`
   (tokio waits for its blocking pool at exit) and never when a test drops the task. Install paths
   must match `install.sh`; keep both in sync. The updater never touches the API credentials.
+- UI text is translated: wrap every user-visible literal as `i18n::tr("…")` (whole sentences, `trf(tr("{count} members"), &[("count", &n)])` for values, separate plural strings), then add the Spanish line to `src/i18n/es.rs`; the `every_source_string_is_translated` test fails until you do. Logs, protocol strings and ids stay English.

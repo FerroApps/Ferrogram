@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use crate::config::APP_NAME;
+use crate::i18n::{tr, trf};
 use crate::remote::{MuteRequest, Remote};
 
 pub mod icon;
@@ -64,17 +65,20 @@ impl TrayModel {
     /// `Ferrogram — 3 unread` (just `Ferrogram` when nothing is unread).
     pub fn tooltip_title(&self) -> String {
         if self.ringing {
-            format!("{APP_NAME} — incoming call")
+            trf(tr("{app} — incoming call"), &[("app", &APP_NAME)])
         } else if self.unread == 0 {
             APP_NAME.to_owned()
         } else {
-            format!("{APP_NAME} — {} unread", self.unread)
+            trf(
+                tr("{app} — {count} unread"),
+                &[("app", &APP_NAME), ("count", &self.unread)],
+            )
         }
     }
 
     pub fn tooltip_text(&self) -> String {
         match &self.muted {
-            Some(until) => format!("Notifications muted {until}"),
+            Some(until) => trf(tr("Notifications muted {until}"), &[("until", until)]),
             None => String::new(),
         }
     }
@@ -88,33 +92,37 @@ impl TrayModel {
         let mut menu = vec![
             item(
                 if self.window_open {
-                    "Hide Ferrogram"
+                    trf(tr("Hide {app}"), &[("app", &APP_NAME)])
                 } else {
-                    "Show Ferrogram"
-                },
+                    trf(tr("Show {app}"), &[("app", &APP_NAME)])
+                }
+                .as_str(),
                 Remote::Toggle,
             ),
             Entry::Separator,
         ];
         if self.muted.is_some() {
-            menu.push(item("Unmute notifications", Remote::Mute(MuteRequest::Off)));
+            menu.push(item(
+                tr("Unmute notifications"),
+                Remote::Mute(MuteRequest::Off),
+            ));
         } else {
             menu.push(item(
-                "Mute notifications for 1 hour",
+                tr("Mute notifications for 1 hour"),
                 Remote::Mute(MuteRequest::OneHour),
             ));
             menu.push(item(
-                "Mute notifications until re-enabled",
+                tr("Mute notifications until re-enabled"),
                 Remote::Mute(MuteRequest::UntilEnabled),
             ));
         }
         menu.push(Entry::Check {
-            label: "Start minimized to tray".into(),
+            label: tr("Start minimized to tray").into(),
             checked: self.start_minimized,
             request: Remote::ToggleStartMinimized,
         });
         menu.push(Entry::Separator);
-        menu.push(item("Quit", Remote::Quit));
+        menu.push(item(tr("Quit"), Remote::Quit));
         menu
     }
 }
@@ -162,7 +170,7 @@ mod tests {
     fn requests(menu: &[Entry]) -> Vec<Remote> {
         menu.iter()
             .filter_map(|e| match e {
-                Entry::Item { request, .. } | Entry::Check { request, .. } => Some(*request),
+                Entry::Item { request, .. } | Entry::Check { request, .. } => Some(request.clone()),
                 Entry::Separator => None,
             })
             .collect()

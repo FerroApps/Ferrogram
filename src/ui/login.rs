@@ -7,6 +7,7 @@ use super::icons::logo_handle;
 use super::theme::{self, FONT_SEMIBOLD};
 use crate::app::{AUTH_INPUT_ID, App, Message, Ui};
 use crate::auth::AuthState;
+use crate::i18n::{tr, trf};
 
 pub fn view(app: &App) -> Element<'_, Message> {
     if let Some(form) = &app.setup {
@@ -20,7 +21,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     {
         AuthState::Restoring => (
             "Ferrogram".to_owned(),
-            "Connecting…".to_owned(),
+            tr("Connecting…").to_owned(),
             "",
             String::new(),
             false,
@@ -30,8 +31,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
             false,
         ),
         AuthState::Phone { input, error, busy } => (
-            "Your Phone Number".to_owned(),
-            "Please confirm your country code\nand enter your phone number.".to_owned(),
+            tr("Your Phone Number").to_owned(),
+            tr("Please confirm your country code\nand enter your phone number.").to_owned(),
             "+1 234 567 8900",
             input.clone(),
             false,
@@ -48,8 +49,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
         } => (
             // The number is shown to its owner on screen (never logged).
             phone.expose().to_owned(),
-            "We've sent the code to the Telegram app\non your other device.".to_owned(),
-            "Code",
+            tr("We've sent the code to the Telegram app\non your other device.").to_owned(),
+            tr("Code"),
             input.clone(),
             false,
             error.clone(),
@@ -63,9 +64,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
             error,
             busy,
         } => (
-            "Cloud password check".to_owned(),
-            "Please enter your cloud password.".to_owned(),
-            "Your cloud password",
+            tr("Two-step verification").to_owned(),
+            tr("Please enter your cloud password.").to_owned(),
+            tr("Your cloud password"),
             input.clone(),
             true,
             error.clone(),
@@ -117,7 +118,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         if let Some(h) = hint {
             form = form.push(
                 container(
-                    text(format!("Hint: {h}"))
+                    text(trf(tr("Hint: {hint}"), &[("hint", &h)]))
                         .size(m.font_s)
                         .color(p.text_secondary),
                 )
@@ -135,7 +136,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
             .padding([6, 4])
             .height(30),
         );
-        let label = if busy { "PLEASE WAIT…" } else { "NEXT" };
+        let label = if busy {
+            tr("PLEASE WAIT…")
+        } else {
+            tr("NEXT")
+        };
         form = form.push(
             button(
                 container(text(label).size(m.font_m).font(FONT_SEMIBOLD))
@@ -149,7 +154,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         );
         if can_back {
             form = form.push(Space::new().height(14)).push(
-                button(text("Use a different phone number").size(m.font_s))
+                button(text(tr("Use a different phone number")).size(m.font_s))
                     .on_press(Message::Ui(Ui::AuthBack))
                     .style(theme::link_button(p)),
             );
@@ -160,7 +165,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     // override lives behind this small link on the phone screen.
     let advanced: Element<'_, Message> = if matches!(app.auth, AuthState::Phone { .. }) {
         button(
-            text("Advanced: use your own API credentials")
+            text(tr("Advanced: use your own API credentials"))
                 .size(m.font_xs)
                 .color(p.text_muted),
         )
@@ -171,7 +176,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Space::new().height(0).into()
     };
 
-    let footer = text("Unofficial client · not affiliated with Telegram")
+    let footer = text(tr("Unofficial client · not affiliated with Telegram"))
         .size(m.font_xs)
         .color(p.text_muted);
 
@@ -208,15 +213,15 @@ fn setup_view<'a>(app: &'a App, form: &'a crate::app::SetupForm) -> Element<'a, 
     let form_col = column![
         svg(logo_handle()).width(110).height(110),
         Space::new().height(22),
-        text("Telegram API credentials")
+        text(tr("Telegram API credentials"))
             .size(m.font_xl)
             .font(FONT_SEMIBOLD)
             .color(p.text_primary),
         Space::new().height(8),
         text(if form.advanced {
-            "Optional — Ferrogram works without this. Use it only if you registered your own app at my.telegram.org. The hash is kept in your system keyring."
+            tr("Optional — Ferrogram works without this. Use it only if you registered your own app at my.telegram.org. The hash is kept in your system keyring.")
         } else {
-            "This development build has no built-in API credentials. Official release builds don't need this step. Create an app at my.telegram.org → API development tools and paste its api_id and api_hash."
+            tr("This development build has no built-in API credentials. Official release builds don't need this step. Create an app at my.telegram.org → API development tools and paste its api_id and api_hash.")
         })
             .size(m.font_m)
             .color(p.text_secondary)
@@ -236,7 +241,7 @@ fn setup_view<'a>(app: &'a App, form: &'a crate::app::SetupForm) -> Element<'a, 
             .height(30),
         button(
             container(
-                text(if form.busy { "PLEASE WAIT…" } else { "SAVE" })
+                text(if form.busy { tr("PLEASE WAIT…") } else { tr("SAVE") })
                     .size(m.font_m)
                     .font(FONT_SEMIBOLD)
             )
@@ -264,13 +269,13 @@ fn setup_links<'a>(app: &'a App, form: &'a crate::app::SetupForm) -> Element<'a,
     let mut r = iced::widget::row![].spacing(18);
     if form.advanced {
         r = r.push(
-            button(text("Cancel").size(m.font_s))
+            button(text(tr("Cancel")).size(m.font_s))
                 .on_press(Message::Ui(Ui::CancelSetup))
                 .style(theme::link_button(p)),
         );
         if form.has_builtin {
             r = r.push(
-                button(text("Use built-in credentials").size(m.font_s))
+                button(text(tr("Use built-in credentials")).size(m.font_s))
                     .on_press_maybe((!form.busy).then_some(Message::Ui(Ui::UseBuiltinCredentials)))
                     .style(theme::link_button(p)),
             );

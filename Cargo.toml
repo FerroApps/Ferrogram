@@ -1,6 +1,6 @@
 [package]
 name = "ferrogram"
-version = "0.13.0"
+version = "0.13.4"
 edition = "2024"
 license = "MIT"
 description = "Lightweight native Telegram desktop client written in Rust (unofficial)"
@@ -54,6 +54,16 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 tar = { version = "0.4", default-features = false }
 # Updater: gunzip release tarballs (already in the tree via grammers and png).
 flate2 = "1"
+# Native Wayland drag and drop (`src/wayland_dnd`): the window's raw wl_display / wl_surface
+# (already in the tree via iced/winit, same 0.6).
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Native Wayland drag and drop (`src/wayland_dnd`): a data device on winit's own display.
+# All three are already in the tree via winit / smithay-client-toolkit with these features.
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+rustix = { version = "1", features = ["event", "pipe"] }
 
 [dev-dependencies]
 tempfile = "3"

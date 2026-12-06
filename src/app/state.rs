@@ -174,7 +174,9 @@ impl ChatList {
                         } else {
                             ChatKind::Group
                         },
-                        m.sender_name.clone().unwrap_or_else(|| "New chat".into()),
+                        m.sender_name
+                            .clone()
+                            .unwrap_or_else(|| crate::i18n::tr("New chat").into()),
                     );
                     c.last_date = m.date;
                     c.unread_count = u32::from(!m.outgoing && open != Some(m.chat_id));
@@ -411,18 +413,28 @@ pub fn typing_text(
     }
     let short = |u: i64| {
         name(u).map_or_else(
-            || "Someone".to_owned(),
+            || crate::i18n::tr("Someone").to_owned(),
             |n| n.split_whitespace().next().unwrap_or(&n).to_owned(),
         )
     };
     let all_typing = actions.iter().all(|(_, a)| *a == TypingAction::Typing);
     Some(match actions {
-        [(u, a)] => format!("{} is {}…", short(*u), a.group_verb()),
-        _ if !all_typing => format!("{} people are active…", actions.len()),
-        [(a, _), (b, _)] => format!("{} and {} are typing…", short(*a), short(*b)),
-        [(a, _), rest @ ..] => {
-            format!("{} and {} others are typing…", short(*a), rest.len())
-        }
+        [(u, a)] => crate::i18n::trf(
+            crate::i18n::tr("{name} is {verb}…"),
+            &[("name", &short(*u)), ("verb", &a.group_verb())],
+        ),
+        _ if !all_typing => crate::i18n::trf(
+            crate::i18n::tr("{count} people are active…"),
+            &[("count", &actions.len())],
+        ),
+        [(a, _), (b, _)] => crate::i18n::trf(
+            crate::i18n::tr("{first} and {second} are typing…"),
+            &[("first", &short(*a)), ("second", &short(*b))],
+        ),
+        [(a, _), rest @ ..] => crate::i18n::trf(
+            crate::i18n::tr("{first} and {count} others are typing…"),
+            &[("first", &short(*a)), ("count", &rest.len())],
+        ),
         [] => return None,
     })
 }
@@ -734,9 +746,9 @@ pub fn notification_text(chat: Option<&Chat>, m: &Message, preview: bool) -> (St
     let title = chat
         .map(|c| c.title.clone())
         .or_else(|| m.sender_name.clone())
-        .unwrap_or_else(|| "New message".into());
+        .unwrap_or_else(|| crate::i18n::tr("New message").into());
     let body = if !preview {
-        "New message".to_owned()
+        crate::i18n::tr("New message").to_owned()
     } else {
         match (&m.sender_name, chat.map(|c| c.kind)) {
             (Some(s), Some(ChatKind::Group)) => format!("{s}: {}", m.preview()),

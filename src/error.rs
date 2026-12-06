@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::i18n::tr;
+
 /// Result alias used by every library-style module (`net`, `store`, `auth`).
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -64,26 +66,29 @@ fn protocol_message(e: &str) -> String {
     let known = [
         (
             "DIALOG_FILTERS_TOO_MUCH",
-            "You have reached the maximum number of folders.",
+            tr("You have reached the maximum number of folders."),
         ),
         (
             "FILTER_INCLUDE_EMPTY",
-            "Add at least one chat or chat type to the folder.",
+            tr("Add at least one chat or chat type to the folder."),
         ),
-        ("FILTER_TITLE_EMPTY", "Give the folder a name."),
+        ("FILTER_TITLE_EMPTY", tr("Give the folder a name.")),
         (
             "CHATLISTS_TOO_MUCH",
-            "You have reached the maximum number of shared folders.",
+            tr("You have reached the maximum number of shared folders."),
         ),
         (
             "USER_RESTRICTED",
-            "Telegram does not allow this for your account.",
+            tr("Telegram does not allow this for your account."),
         ),
-        ("CHAT_ADMIN_REQUIRED", "You need to be an admin to do that."),
-        ("MSG_ID_INVALID", "That message is no longer available."),
+        (
+            "CHAT_ADMIN_REQUIRED",
+            tr("You need to be an admin to do that."),
+        ),
+        ("MSG_ID_INVALID", tr("That message is no longer available.")),
     ];
     known.iter().find(|(name, _)| e.contains(name)).map_or_else(
-        || "Telegram returned an unexpected response.".to_owned(),
+        || tr("Telegram returned an unexpected response.").to_owned(),
         |(_, text)| (*text).to_owned(),
     )
 }
@@ -92,29 +97,36 @@ impl Error {
     /// A short message that is safe to show in the UI (no secrets, no ids).
     pub fn user_message(&self) -> String {
         match self {
-            Self::Net(_) => "Connection problem. Retrying…".into(),
+            Self::Net(_) => crate::i18n::tr("Connection problem. Retrying…").into(),
             Self::Protocol(e) => protocol_message(e),
             Self::Auth(a) => match a {
-                AuthError::InvalidPhone => "Invalid phone number. Please try again.".into(),
-                AuthError::InvalidCode => "Invalid code. Please try again.".into(),
-                AuthError::InvalidPassword => "Invalid password. Please try again.".into(),
-                AuthError::SignUpRequired => {
-                    "This number is not registered. Sign up with an official app first.".into()
+                AuthError::InvalidPhone => {
+                    crate::i18n::tr("Invalid phone number. Please try again.").into()
                 }
-                AuthError::FloodWait(s) => format!("Too many attempts. Try again in {s} s."),
-                AuthError::SessionRevoked => "Your session ended. Please log in again.".into(),
+                AuthError::InvalidCode => crate::i18n::tr("Invalid code. Please try again.").into(),
+                AuthError::InvalidPassword => {
+                    crate::i18n::tr("Invalid password. Please try again.").into()
+                }
+                AuthError::SignUpRequired => crate::i18n::tr(
+                    "This number is not registered. Sign up with an official app first.",
+                )
+                .into(),
+                AuthError::FloodWait(s) => crate::i18n::trf(
+                    crate::i18n::tr("Too many attempts. Try again in {seconds} s."),
+                    &[("seconds", s)],
+                ),
+                AuthError::SessionRevoked => {
+                    crate::i18n::tr("Your session ended. Please log in again.").into()
+                }
                 AuthError::MissingApiCredentials => {
-                    "Set FERROGRAM_API_ID and FERROGRAM_API_HASH (see README).".into()
+                    crate::i18n::tr("Set FERROGRAM_API_ID and FERROGRAM_API_HASH (see README).")
+                        .into()
                 }
             },
-            Self::Store(_) => "Local cache error.".into(),
-            Self::Keyring(_) => {
-                "The system keyring (Secret Service) is not available. Ferrogram never stores \
-                 your session in plain text, so it cannot log you in without it."
-                    .into()
-            }
-            Self::Io(_) => "File access failed.".into(),
-            Self::Cancelled => "Cancelled.".into(),
+            Self::Store(_) => crate::i18n::tr("Local cache error.").into(),
+            Self::Keyring(_) => crate::i18n::tr("The system keyring (Secret Service) is not available. Ferrogram never stores your session in plain text, so it cannot log you in without it.").into(),
+            Self::Io(_) => crate::i18n::tr("File access failed.").into(),
+            Self::Cancelled => crate::i18n::tr("Cancelled.").into(),
         }
     }
 

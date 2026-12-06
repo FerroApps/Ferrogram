@@ -59,7 +59,8 @@ if set). Release builds ship with Ferrogram's own Telegram API credentials;
   muted chats, unread badges.
 * Infinite-scroll history: the local SQLite cache first, then the network.
 * Send and receive text, photos and files in real time (update stream);
-  attach with the file chooser or drag & drop.
+  attach with the file chooser or drag & drop (X11, native Wayland,
+  Windows, macOS).
 * Replies, edits, deletes, reactions (right-click a message; double-click to
   reply). Edits and deletes are optimistic and roll back if the server
   refuses.

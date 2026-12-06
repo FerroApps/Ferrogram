@@ -1,10 +1,9 @@
 # Architecture
 
-> Shared skeleton for the Ferro* family (Ferrogram, Ferrotune, Ferrocord,
-> Ferrochat). All four clients start from this document. Sections marked
-> **(app-specific)** are filled in per repository; everything else must stay
-> identical across the four repos so that a fix or convention in one applies
-> to all of them.
+> Shared skeleton for the Ferro* iced clients (Ferrogram, Ferrocord). Both
+> start from this document. Sections marked **(app-specific)** are filled in
+> per repository; everything else must stay identical across the two repos so
+> that a fix or convention in one applies to both.
 
 ## 1. Goals and budgets
 
@@ -272,7 +271,18 @@ Keyboard: `Enter` sends, `Esc` closes the top-most layer (menu → viewer →
 context menu → emoji → reply/edit → in-chat search → sidebar search).
 Right-click a bubble for the context menu (reactions, Reply, Edit, Copy,
 Delete); double-click a bubble to reply. Files can be attached with the
-paperclip (XDG portal file chooser) or dropped onto the window.
+paperclip (XDG portal file chooser) or dropped onto the window. Drops come
+from winit (`window::Event::FileDropped`) on X11 / XWayland, Windows and
+macOS; winit 0.30 has none on native Wayland, so there `src/wayland_dnd/`
+(shared with Ferrocord, copied as is; keep both copies in step) puts a `wl_data_device` on winit's own
+`wl_display` (second wayland-client connection object, own event queue, own
+thread: `prepare_read` + `poll` with a stop pipe) and sends
+`Remote::Dnd(DndEvent)` through `remote::send`. `DropTarget::attach`
+returns `None` unless the window is native Wayland (no double delivery);
+the target is attached when the window opens (`window::run`), held in
+`App::dnd` and dropped when the window closes or the app quits (its `Drop`
+waits, bounded, for the thread). A drop becomes one `Ui::FileDropped` per
+file, like winit's; hover / leave are ignored (there is no drop overlay).
 
 ### 11.3 Palette (Telegram Desktop "Night", recreated by eye)
 
@@ -309,7 +319,8 @@ colours chosen by `id % 7`.
   Tooltip `Ferrogram - N unread`; status NeedsAttention while unmuted chats
   have unread messages.
 * `remote.rs`: process-wide queue for requests from the tray, second launch
-  (`instance.rs`, abstract Unix socket, Linux) and notification clicks.
+  (`instance.rs`, abstract Unix socket, Linux), notification clicks and
+  native Wayland file drags (`wayland_dnd`, §11.2).
 * `prefs.rs`: `settings.ini` (close_to_tray, start_minimized, mute).
   `autostart.rs`: `~/.config/autostart/dev.ferro.ferrogram.desktop` with
   `--minimized`; the file is the setting. Mock mode writes neither.
@@ -427,3 +438,33 @@ The in-app updater lives in `src/update/` (no iced types) and is driven by
   `tests/updater.rs` runs check + install against a local HTTP server and a
   temp install.sh layout; `tests/update_flow.rs` drives the real `App`;
   `tests/instance_release.rs` covers the socket hand-off.
+
+### 11.9 Translations (English and Spanish)
+
+`src/i18n/`: English is the source language, the catalog `src/i18n/es.rs`
+(`pub static ES: &[(&str, &str)]`) maps each English literal to its Spanish
+text. No new crate; the language is one global (`AtomicU8`) read on every
+`tr` call, so Settings changes apply on the next view.
+
+* `tr("Chats")` returns the text for the current language (or the key).
+  `trf(tr("{count} members"), &[("count", &n)])` fills `{name}`
+  placeholders. Translate whole sentences; plurals are separate strings.
+* `tr_text(s)` translates a stored label only when it equals a catalog key
+  exactly (service messages, media labels); other text is left alone.
+* Choice: `settings.ini` `language = system | en | es` (`prefs.rs`,
+  `LangPref`). `system` resolves at startup: `FERRO_LANG` (screenshots,
+  tests), then `LC_ALL`, `LC_MESSAGES`, `LANG`; `es*` means Spanish. Windows
+  has no locale lookup (no `windows-sys` dependency): env or English.
+* Settings → Language (`ui/settings.rs`) sends `Ui::SetLanguage`; the app
+  sets the language and resends the tray model (its labels are not in the
+  model's comparison).
+* Not translated on purpose: logs and tracing, protocol and TL names, ids,
+  keys, env vars, CLI `--help`/`--version`, test fixtures, `mock.rs` demo
+  content, brand names, theme names, and anything Telegram or a user wrote.
+* Limits: text the app stores when it converts Telegram data (service
+  messages, dynamic labels such as "Venue: …") is translated when it is
+  converted, so an already-cached label keeps its language until it is
+  reloaded; the chat title "Saved Messages" follows the same rule.
+* Tests (`i18n::tests`): no duplicate keys, no empty values, placeholders
+  match, and a scan of `src/` for `tr("…")` literals that fails if one has no
+  catalog entry.

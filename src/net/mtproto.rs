@@ -209,9 +209,12 @@ impl GrammersApi {
             }
             let kind = chat_kind(d.peer(), self_id);
             let title = if kind == ChatKind::SavedMessages {
-                "Saved Messages".to_owned()
+                crate::i18n::tr("Saved Messages").to_owned()
             } else {
-                d.peer().name().unwrap_or("Deleted Account").to_owned()
+                d.peer()
+                    .name()
+                    .unwrap_or(crate::i18n::tr("Deleted Account"))
+                    .to_owned()
             };
             let info = dialog_info(&d.raw);
             let mut chat = Chat::new(chat_id, kind, title);
@@ -606,8 +609,19 @@ impl TelegramApi for Grammers {
         let uploaded = api.client.upload_file(&path).await?;
         let msg = InputMessage::new().text(caption).reply_to(reply_to);
         let msg = match kind {
-            UploadKind::Photo => msg.photo(uploaded),
-            UploadKind::Document => msg.document(uploaded),
+            UploadKind::Photo { .. } => msg.photo(uploaded),
+            // `file` = force_file: sent as is, never re-interpreted as media.
+            UploadKind::Document => msg.file(uploaded),
+            UploadKind::Video(_) | UploadKind::Animation | UploadKind::Audio(_) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                match types::media_document(uploaded.raw, &name, &kind) {
+                    Some(media) => msg.media(media),
+                    None => return Err(Error::Protocol("no media for upload kind".into())),
+                }
+            }
         };
         let sent = api.client.send_message(peer, msg).await.map_err(map_err)?;
         api.convert(&sent)
@@ -791,9 +805,11 @@ impl TelegramApi for Grammers {
             }
             let kind = chat_kind(peer, self_id);
             let chat_title = if kind == ChatKind::SavedMessages {
-                "Saved Messages".to_owned()
+                crate::i18n::tr("Saved Messages").to_owned()
             } else {
-                peer.name().unwrap_or("Deleted Account").to_owned()
+                peer.name()
+                    .unwrap_or(crate::i18n::tr("Deleted Account"))
+                    .to_owned()
             };
             out.push(GlobalHit {
                 message,
@@ -1321,7 +1337,10 @@ impl TelegramApi for Grammers {
 
     fn take_notice(&self) -> Option<String> {
         self.0.session_reset.swap(false, Ordering::AcqRel).then(|| {
-            "Your saved session could not be read and was reset. Please log in again.".into()
+            crate::i18n::tr(
+                "Your saved session could not be read and was reset. Please log in again.",
+            )
+            .into()
         })
     }
 

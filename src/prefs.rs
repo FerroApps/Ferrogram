@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use crate::i18n::LangPref;
 use crate::update::Version;
 
 /// Global "mute notifications" switch (tray menu).
@@ -40,17 +41,22 @@ impl MuteState {
     }
 
     /// Tooltip / settings text while muted: `until 15:30` (local time,
-    /// `tz_offset` seconds east of UTC) or `until re-enabled`; `None` when
-    /// notifications are not muted.
+    /// `tz_offset` seconds east of UTC) or `until re-enabled`, translated;
+    /// `None` when notifications are not muted. Callers put it in a sentence
+    /// with a colon, such as `Muted: until 15:30`.
     pub fn describe(self, now: i64, tz_offset: i32) -> Option<String> {
         match self {
             _ if !self.is_muted(now) => None,
             Self::Until(t) => {
                 let local =
                     chrono::DateTime::from_timestamp(t.saturating_add(i64::from(tz_offset)), 0)?;
-                Some(format!("until {}", local.format("%H:%M")))
+                let time = local.format("%H:%M").to_string();
+                Some(crate::i18n::trf(
+                    crate::i18n::tr("until {time}"),
+                    &[("time", &time)],
+                ))
             }
-            _ => Some("until re-enabled".into()),
+            _ => Some(crate::i18n::tr("until re-enabled").to_owned()),
         }
     }
 
@@ -86,6 +92,8 @@ pub struct Prefs {
     /// The update banner the user closed: not shown again for this version
     /// (a newer release shows it again).
     pub update_dismissed: Option<Version>,
+    /// Interface language (Settings → Language; default: follow the system).
+    pub language: LangPref,
 }
 
 impl Default for Prefs {
@@ -96,6 +104,7 @@ impl Default for Prefs {
             mute: MuteState::Off,
             check_updates: true,
             update_dismissed: None,
+            language: LangPref::System,
         }
     }
 }
@@ -121,6 +130,7 @@ impl Prefs {
                 "notifications_muted" => p.mute = MuteState::parse(v),
                 "check_updates" => p.check_updates = parse_bool(v).unwrap_or(p.check_updates),
                 "update_dismissed" => p.update_dismissed = Version::parse(v),
+                "language" => p.language = LangPref::parse(v).unwrap_or(p.language),
                 _ => {}
             }
         }
@@ -129,11 +139,12 @@ impl Prefs {
 
     pub fn render(&self) -> String {
         let mut out = format!(
-            "close_to_tray = {}\nstart_minimized = {}\nnotifications_muted = {}\ncheck_updates = {}\n",
+            "close_to_tray = {}\nstart_minimized = {}\nnotifications_muted = {}\ncheck_updates = {}\nlanguage = {}\n",
             self.close_to_tray,
             self.start_minimized,
             self.mute.render(),
             self.check_updates,
+            self.language.as_str(),
         );
         if let Some(v) = self.update_dismissed {
             out.push_str(&format!("update_dismissed = {v}\n"));
@@ -168,6 +179,7 @@ mod tests {
         let p = Prefs::default();
         assert!(p.close_to_tray && !p.start_minimized);
         assert_eq!(p.mute, MuteState::Off);
+        assert_eq!(p.language, LangPref::System);
         assert_eq!(Prefs::parse(""), p);
     }
 
@@ -179,6 +191,7 @@ mod tests {
             mute: MuteState::Until(1_800_000_000),
             check_updates: false,
             update_dismissed: Some(Version::new(0, 12, 3)),
+            language: LangPref::Es,
         };
         assert_eq!(Prefs::parse(&p.render()), p);
         let q = Prefs {
@@ -204,6 +217,9 @@ mod tests {
         let q = Prefs::parse("update_dismissed = 1.2\ncheck_updates = no");
         assert_eq!(q.update_dismissed, None);
         assert!(!q.check_updates);
+        assert_eq!(q.language, LangPref::System);
+        assert_eq!(Prefs::parse("language = fr").language, LangPref::System);
+        assert_eq!(Prefs::parse("language = es").language, LangPref::Es);
     }
 
     #[test]

@@ -69,21 +69,35 @@ pub enum UpdateError {
 
 impl std::fmt::Display for UpdateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::i18n::{tr, trf};
         match self {
-            Self::Network(e) => write!(f, "network error ({e})"),
-            Self::Http(code) => write!(f, "GitHub answered HTTP {code}"),
-            Self::RateLimited => f.write_str("GitHub's rate limit was reached; try again later"),
-            Self::BadRelease(e) => write!(f, "unexpected release data ({e})"),
-            Self::NoAsset => f.write_str("the release has no build for this system"),
-            Self::BlockedUrl => f.write_str("the download link points outside GitHub"),
-            Self::TooLarge => f.write_str("the download is larger than expected"),
-            Self::Checksum => {
-                f.write_str("the download is corrupt (checksum mismatch); nothing was changed")
+            Self::Network(e) => f.write_str(&trf(tr("network error ({detail})"), &[("detail", e)])),
+            Self::Http(code) => {
+                f.write_str(&trf(tr("GitHub answered HTTP {code}"), &[("code", code)]))
             }
-            Self::UnsafeArchive(e) => write!(f, "the archive was rejected ({e})"),
-            Self::Io(e) => write!(f, "could not install ({e}); nothing was changed"),
-            Self::Cancelled => f.write_str("cancelled"),
-            Self::NotSupported => f.write_str("this installation cannot update itself"),
+            Self::RateLimited => {
+                f.write_str(tr("GitHub's rate limit was reached; try again later"))
+            }
+            Self::BadRelease(e) => f.write_str(&trf(
+                tr("unexpected release data ({detail})"),
+                &[("detail", e)],
+            )),
+            Self::NoAsset => f.write_str(tr("the release has no build for this system")),
+            Self::BlockedUrl => f.write_str(tr("the download link points outside GitHub")),
+            Self::TooLarge => f.write_str(tr("the download is larger than expected")),
+            Self::Checksum => f.write_str(tr(
+                "the download is corrupt (checksum mismatch); nothing was changed",
+            )),
+            Self::UnsafeArchive(e) => f.write_str(&trf(
+                tr("the archive was rejected ({detail})"),
+                &[("detail", e)],
+            )),
+            Self::Io(e) => f.write_str(&trf(
+                tr("could not install ({detail}); nothing was changed"),
+                &[("detail", e)],
+            )),
+            Self::Cancelled => f.write_str(tr("cancelled")),
+            Self::NotSupported => f.write_str(tr("this installation cannot update itself")),
         }
     }
 }

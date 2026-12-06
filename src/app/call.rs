@@ -10,6 +10,7 @@
 //! any phase → Ended(reason) on phoneCallDiscarded, hang-up or failure
 //! ```
 
+use crate::i18n::tr;
 use std::time::Duration;
 
 use crate::error::{Error, Result};
@@ -190,22 +191,22 @@ impl CallSession {
     /// The label under the name, like the official apps.
     pub fn status_text(&self, now: i64) -> String {
         match &self.phase {
-            Phase::Requesting => "Requesting…".into(),
-            Phase::Waiting => "Waiting…".into(),
+            Phase::Requesting => tr("Requesting…").into(),
+            Phase::Waiting => tr("Waiting…").into(),
             Phase::Ringing => match self.direction {
-                Direction::Outgoing => "Ringing…".into(),
-                Direction::Incoming => "Incoming call".into(),
+                Direction::Outgoing => tr("Ringing…").into(),
+                Direction::Incoming => tr("Incoming call").into(),
             },
-            Phase::ExchangingKeys => "Exchanging encryption keys…".into(),
-            Phase::Connecting => "Connecting…".into(),
+            Phase::ExchangingKeys => tr("Exchanging encryption keys…").into(),
+            Phase::Connecting => tr("Connecting…").into(),
             Phase::Active { .. } => format_duration(self.duration(now)),
-            Phase::Reconnecting { .. } => "Reconnecting…".into(),
+            Phase::Reconnecting { .. } => tr("Reconnecting…").into(),
             Phase::Ended { reason, .. } => match reason {
-                EndReason::HungUp => "Call ended".into(),
-                EndReason::Declined => "Call declined".into(),
-                EndReason::Missed => "No answer".into(),
-                EndReason::Busy => "Line busy".into(),
-                EndReason::Failed(_) => "Call failed".into(),
+                EndReason::HungUp => tr("Call ended").into(),
+                EndReason::Declined => tr("Call declined").into(),
+                EndReason::Missed => tr("No answer").into(),
+                EndReason::Busy => tr("Line busy").into(),
+                EndReason::Failed(_) => tr("Call failed").into(),
             },
         }
     }

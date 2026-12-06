@@ -12,6 +12,7 @@ use super::theme::{self, FONT_SEMIBOLD};
 use super::widgets::{avatar_photo, emoji_plain, icon, modal};
 use crate::app::folders::{EditorFlag, FolderEditor, Picker};
 use crate::app::{App, FOLDER_TITLE_ID, Message, Ui};
+use crate::i18n::tr;
 use crate::model::ChatId;
 
 fn title<'a>(app: &App, s: &'a str) -> Element<'a, Message> {
@@ -29,9 +30,9 @@ pub fn manager(app: &App) -> Element<'_, Message> {
     if app.folders.list.is_empty() {
         list = list.push(
             container(
-                text(
+                text(tr(
                     "Create folders for different groups of chats and quickly switch between them.",
-                )
+                ))
                 .size(m.font_s)
                 .color(p.text_secondary),
             )
@@ -48,12 +49,12 @@ pub fn manager(app: &App) -> Element<'_, Message> {
         };
         let right: Element<'_, Message> = if app.folders.confirm_delete == Some(f.id) {
             row![
-                text("Delete?").size(m.font_s).color(p.danger),
-                button(text("Delete").size(m.font_s))
+                text(tr("Delete?")).size(m.font_s).color(p.danger),
+                button(text(tr("Delete")).size(m.font_s))
                     .padding([5, 10])
                     .on_press(Message::Ui(Ui::FolderDeleteConfirm(f.id)))
                     .style(theme::menu_item(p, true)),
-                button(text("Cancel").size(m.font_s))
+                button(text(tr("Cancel")).size(m.font_s))
                     .padding([5, 10])
                     .on_press(Message::Ui(Ui::FolderDeleteCancel))
                     .style(theme::menu_item(p, false)),
@@ -80,7 +81,7 @@ pub fn manager(app: &App) -> Element<'_, Message> {
                     column![
                         emoji_plain(format::ellipsize(&f.title, 24), m.font_m, p.text_primary),
                         text(if f.shared {
-                            "Shared folder".to_owned()
+                            tr("Shared folder").to_owned()
                         } else {
                             f.summary()
                         })
@@ -100,17 +101,17 @@ pub fn manager(app: &App) -> Element<'_, Message> {
     }
     let card = container(
         column![
-            title(app, "Chat folders"),
+            title(app, tr("Chat folders")),
             scrollable(list)
                 .height(Length::Shrink)
                 .style(theme::scroll(p)),
             row![
-                button(text("Create new folder").size(m.font_m))
+                button(text(tr("Create new folder")).size(m.font_m))
                     .padding([8, 14])
                     .on_press(Message::Ui(Ui::FolderNew(None)))
                     .style(theme::menu_item(p, false)),
                 Space::new().width(Length::Fill),
-                button(text("Done").size(m.font_m))
+                button(text(tr("Done")).size(m.font_m))
                     .padding([8, 22])
                     .on_press(Message::Ui(Ui::CloseFolders))
                     .style(theme::primary_button(p)),
@@ -151,7 +152,7 @@ fn flag_row<'a>(
 fn chat_title(app: &App, id: ChatId) -> String {
     app.chats
         .get(id)
-        .map_or_else(|| "Chat".to_owned(), |c| c.title.clone())
+        .map_or_else(|| tr("Chat").to_owned(), |c| c.title.clone())
 }
 
 /// The chats of one list as removable lines plus an "Add chats" button.
@@ -192,7 +193,7 @@ fn chat_list<'a>(app: &'a App, ed: &FolderEditor, which: Picker) -> Element<'a, 
         button(
             row![
                 icon(Icon::Plus, 17.0, p.link),
-                text("Add chats").size(m.font_m).color(p.link)
+                text(tr("Add chats")).size(m.font_m).color(p.link)
             ]
             .spacing(10)
             .align_y(Alignment::Center),
@@ -220,25 +221,25 @@ pub fn editor(app: &App) -> Option<Element<'_, Message>> {
         return Some(picker(app, ed, which));
     }
     let body = column![
-        text_input("Folder name", &ed.folder.title)
+        text_input(tr("Folder name"), &ed.folder.title)
             .id(FOLDER_TITLE_ID)
             .on_input(|s| Message::Ui(Ui::FolderTitle(s)))
             .on_submit(Message::Ui(Ui::FolderSave))
             .padding([8, 10])
             .size(m.font_m)
             .style(theme::input(p, p.bg_input, 8.0, true)),
-        section(app, "Included chats"),
+        section(app, tr("Included chats")),
         chat_list(app, ed, Picker::Include),
-        flag_row(app, ed, "Contacts", EditorFlag::Contacts),
-        flag_row(app, ed, "Non-contacts", EditorFlag::NonContacts),
-        flag_row(app, ed, "Groups", EditorFlag::Groups),
-        flag_row(app, ed, "Channels", EditorFlag::Channels),
-        flag_row(app, ed, "Bots", EditorFlag::Bots),
-        section(app, "Excluded chats"),
+        flag_row(app, ed, tr("Contacts"), EditorFlag::Contacts),
+        flag_row(app, ed, tr("Non-contacts"), EditorFlag::NonContacts),
+        flag_row(app, ed, tr("Groups"), EditorFlag::Groups),
+        flag_row(app, ed, tr("Channels"), EditorFlag::Channels),
+        flag_row(app, ed, tr("Bots"), EditorFlag::Bots),
+        section(app, tr("Excluded chats")),
         chat_list(app, ed, Picker::Exclude),
-        flag_row(app, ed, "Exclude muted", EditorFlag::ExcludeMuted),
-        flag_row(app, ed, "Exclude read", EditorFlag::ExcludeRead),
-        flag_row(app, ed, "Exclude archived", EditorFlag::ExcludeArchived),
+        flag_row(app, ed, tr("Exclude muted"), EditorFlag::ExcludeMuted),
+        flag_row(app, ed, tr("Exclude read"), EditorFlag::ExcludeRead),
+        flag_row(app, ed, tr("Exclude archived"), EditorFlag::ExcludeArchived),
     ]
     .spacing(10)
     .padding([0, 8]);
@@ -251,9 +252,9 @@ pub fn editor(app: &App) -> Option<Element<'_, Message>> {
             title(
                 app,
                 if ed.is_new {
-                    "New folder"
+                    tr("New folder")
                 } else {
-                    "Edit folder"
+                    tr("Edit folder")
                 }
             ),
             scrollable(body)
@@ -262,17 +263,17 @@ pub fn editor(app: &App) -> Option<Element<'_, Message>> {
             error,
             row![
                 Space::new().width(Length::Fill),
-                button(text("Cancel").size(m.font_m))
+                button(text(tr("Cancel")).size(m.font_m))
                     .padding([8, 16])
                     .on_press(Message::Ui(Ui::FolderEditorClose))
                     .style(theme::menu_item(p, false)),
                 button(
                     text(if ed.saving {
-                        "Saving…"
+                        tr("Saving…")
                     } else if ed.is_new {
-                        "Create"
+                        tr("Create")
                     } else {
-                        "Save"
+                        tr("Save")
                     })
                     .size(m.font_m)
                 )
@@ -324,13 +325,13 @@ fn picker<'a>(app: &'a App, ed: &'a FolderEditor, which: Picker) -> Element<'a, 
         );
     }
     let heading = match which {
-        Picker::Include => "Add chats to the folder",
-        Picker::Exclude => "Choose chats to exclude",
+        Picker::Include => tr("Add chats to the folder"),
+        Picker::Exclude => tr("Choose chats to exclude"),
     };
     let card = container(
         column![
             title(app, heading),
-            text_input("Search", &ed.query)
+            text_input(tr("Search"), &ed.query)
                 .on_input(|s| Message::Ui(Ui::FolderPickQuery(s)))
                 .padding([8, 10])
                 .size(m.font_m)
@@ -340,7 +341,7 @@ fn picker<'a>(app: &'a App, ed: &'a FolderEditor, which: Picker) -> Element<'a, 
                 .style(theme::scroll(p)),
             row![
                 Space::new().width(Length::Fill),
-                button(text("Done").size(m.font_m))
+                button(text(tr("Done")).size(m.font_m))
                     .padding([8, 22])
                     .on_press(Message::Ui(Ui::FolderPick(None)))
                     .style(theme::primary_button(p)),

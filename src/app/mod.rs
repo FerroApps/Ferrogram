@@ -25,7 +25,7 @@ use tracing::{info, warn};
 
 use background::{Action, Geometry, WindowState};
 pub use chatmenu::ChatSearch;
-pub use message::{Done, Message, Ui};
+pub use message::{Done, FileProbe, Message, Ui};
 use state::{
     ChatList, ComposeMode, Conversation, Lru, PAGE, TypingStep, TypingThrottle, TypingTracker,
 };
@@ -35,6 +35,7 @@ use crate::auth::vault::Vault;
 use crate::auth::{AuthCommand, AuthEvent, AuthState, SignInOutcome};
 use crate::config::{Config, ScreenshotTarget};
 use crate::error::{AuthError, Error, Redacted};
+use crate::i18n::tr;
 use crate::mock::{FakeOptions, FakeTelegram, MOCK_NOW};
 use crate::model::{
     Chat, ChatId, ConnState, GlobalHit, Media, Message as ChatMessage, MessageId, SendState,
@@ -96,13 +97,40 @@ impl SetupForm {
     }
 }
 
+/// The optimistic bubble for a file being sent: a photo placeholder of
+/// the right shape for photos, else a file row (the server's copy replaces
+/// it once sent).
+fn pending_media(file: &PendingFile) -> Media {
+    let mime = match file.kind {
+        UploadKind::Photo { width, height } => {
+            return Media::Photo {
+                id: 0,
+                width,
+                height,
+            };
+        }
+        UploadKind::Video(v) => v.mime,
+        UploadKind::Animation => "image/gif",
+        UploadKind::Audio(a) => a.mime,
+        UploadKind::Document => "",
+    };
+    Media::File {
+        name: file.name.clone(),
+        size: file.size,
+        mime: mime.into(),
+    }
+}
+
 /// A file waiting for the user to confirm sending (picker or drag & drop).
 #[derive(Debug, Clone)]
 pub struct PendingFile {
     pub path: PathBuf,
     pub name: String,
     pub size: u64,
+    /// How it will be sent: `detected`, or `Document` ("send as file").
     pub kind: UploadKind,
+    /// What [`crate::upload::classify`] found.
+    pub detected: UploadKind,
     /// A pasted image we wrote ourselves: deleted once sent or cancelled.
     pub temp: bool,
 }
@@ -184,6 +212,10 @@ pub struct App {
     pub window: WindowState,
     /// The one window while it is open (the app is an `iced::daemon`).
     pub window_id: Option<window::Id>,
+    /// Native Wayland drag and drop for the open window (`None` elsewhere:
+    /// X11 / XWayland, Windows and macOS get winit's own drop events).
+    /// Dropped with the window, so winit's display is never used after it.
+    pub dnd: Option<Arc<crate::wayland_dnd::DropTarget>>,
     /// Last size and position, restored when the window is shown again.
     pub geometry: Geometry,
     pub tray: Option<TrayHandle>,
@@ -260,6 +292,12 @@ impl App {
         } else {
             Prefs::load(&config.prefs_path())
         };
+        // The stored choice applies before the first view. Mock runs (demo,
+        // screenshots, tests) keep English unless `main` set a language, so
+        // their output does not depend on the machine's locale.
+        if !config.mock {
+            crate::i18n::set_lang(prefs.language.resolve());
+        }
         let autostart = !config.mock && crate::autostart::system_is_enabled();
         let geometry = if config.screenshot.is_some() {
             Geometry {
@@ -341,6 +379,7 @@ impl App {
             prefs,
             window: WindowState::new(prefs.close_to_tray),
             window_id: None,
+            dnd: None,
             geometry,
             tray: None,
             tray_sent: None,
@@ -453,10 +492,17 @@ impl App {
         self.window_id = Some(id);
         opened.then(move |id| {
             let opened = Task::done(Message::Done(Done::WindowOpened(id)));
+            // File drops on native Wayland (no-op elsewhere: winit has them).
+            let dnd = window::run(id, |w| {
+                crate::wayland_dnd::DropTarget::attach(w, |ev| {
+                    crate::remote::send(Remote::Dnd(ev));
+                })
+            })
+            .and_then(move |t| Task::done(Message::Done(Done::DropTarget(id, Arc::new(t)))));
             if raise {
-                Task::batch([window::gain_focus(id), opened])
+                Task::batch([window::gain_focus(id), opened, dnd])
             } else {
-                opened
+                Task::batch([opened, dnd])
             }
         })
     }
@@ -468,6 +514,7 @@ impl App {
         let Some(id) = self.window_id.take() else {
             return Task::none();
         };
+        self.dnd = None;
         self.focused = false;
         self.viewer = None;
         self.menu_for = None;
@@ -512,6 +559,7 @@ impl App {
         // A download in progress stops at its next chunk (its thread never
         // holds up the exit).
         self.updater.cancel();
+        self.dnd = None;
         match self.tray.take() {
             Some(tray) => {
                 Task::future(async move { tray.shutdown().await }).then(|()| iced::exit())
@@ -583,6 +631,26 @@ impl App {
         )
     }
 
+    /// A native Wayland drag (see [`crate::wayland_dnd`]): a drop becomes
+    /// the same `Ui::FileDropped` per file that winit's `FileDropped` gives
+    /// on X11 / XWayland, Windows and macOS. Hover / leave are ignored, as
+    /// winit's `FileHovered` / `FilesHoveredLeft` are (there is no overlay).
+    fn on_wayland_drop(&mut self, ev: crate::wayland_dnd::DndEvent) -> Task<Message> {
+        use crate::wayland_dnd::DndEvent;
+        match ev {
+            DndEvent::Dropped(paths) => {
+                tracing::debug!(files = paths.len(), "wayland drop");
+                Task::batch(
+                    paths
+                        .into_iter()
+                        .map(|p| self.update_ui(Ui::FileDropped(p)))
+                        .collect::<Vec<_>>(),
+                )
+            }
+            DndEvent::Hovered | DndEvent::Left => Task::none(),
+        }
+    }
+
     fn on_remote(&mut self, request: Remote) -> Task<Message> {
         match request {
             Remote::Mute(m) => {
@@ -597,10 +665,15 @@ impl App {
             Remote::ToggleStartMinimized => {
                 self.update_ui(Ui::SetStartMinimized(!self.prefs.start_minimized))
             }
+            Remote::Dnd(ev) => self.on_wayland_drop(ev),
             other => {
+                let chat = match other {
+                    Remote::Show { chat } => chat,
+                    _ => None,
+                };
                 let action = self.window.handle(other);
                 let mut tasks = vec![self.apply_window(action)];
-                if let Remote::Show { chat: Some(chat) } = other
+                if let Some(chat) = chat
                     && self.chats.get(chat).is_some()
                 {
                     tasks.push(self.update_ui(Ui::SelectChat(chat)));
@@ -1461,7 +1534,7 @@ impl App {
                     crate::config::valid_api_hash(&hash),
                 ) else {
                     f.error =
-                        Some("Enter the numeric api_id and the 32-character api_hash.".into());
+                        Some(tr("Enter the numeric api_id and the 32-character api_hash.").into());
                     return Task::none();
                 };
                 f.busy = true;
@@ -1655,7 +1728,7 @@ impl App {
             Ui::Attach => Task::perform(
                 async {
                     rfd::AsyncFileDialog::new()
-                        .set_title("Send file")
+                        .set_title(tr("Send file"))
                         .pick_file()
                         .await
                         .map(|f| f.path().to_path_buf())
@@ -1664,14 +1737,28 @@ impl App {
             ),
             Ui::FilePicked(Some(path)) | Ui::FileDropped(path) => {
                 if self.selected.is_none() || !self.auth.is_signed_in() {
-                    return self.toast("Open a chat first to send a file.".into());
+                    return self.toast(tr("Open a chat first to send a file.").into());
                 }
                 Task::perform(
                     async move {
-                        let r = tokio::fs::metadata(&path)
-                            .await
-                            .map(|m| (m.len(), m.is_dir()))
-                            .map_err(Error::from);
+                        let p = path.clone();
+                        // Header reads only (a few hundred KiB at most).
+                        let r = tokio::task::spawn_blocking(move || {
+                            let m = std::fs::metadata(&p)?;
+                            let kind = if m.is_dir() {
+                                UploadKind::Document
+                            } else {
+                                crate::upload::classify(&p)
+                            };
+                            Ok(FileProbe {
+                                size: m.len(),
+                                is_dir: m.is_dir(),
+                                kind,
+                            })
+                        })
+                        .await
+                        .map_err(|_| Error::Cancelled)
+                        .and_then(|r: std::io::Result<FileProbe>| r.map_err(Error::from));
                         (path, r)
                     },
                     |(path, result)| Message::Done(Done::FileStat { path, result }),
@@ -1682,6 +1769,16 @@ impl App {
                 Some(f) => self.send_file(f),
                 None => Task::none(),
             },
+            Ui::TogglePendingAsFile => {
+                if let Some(f) = self.pending_file.as_mut() {
+                    f.kind = if f.kind.is_media() {
+                        UploadKind::Document
+                    } else {
+                        f.detected
+                    };
+                }
+                Task::none()
+            }
             Ui::CancelPendingFile => {
                 self.drop_pending();
                 Task::none()
@@ -1783,7 +1880,7 @@ impl App {
                     return Task::none();
                 };
                 if f.shared {
-                    return self.toast("Shared folders are edited in the official app.".into());
+                    return self.toast(tr("Shared folders are edited in the official app.").into());
                 }
                 f.toggle_chat(&c);
                 if f.explicit_len() > crate::model::FOLDER_CHATS_MAX {
@@ -1867,7 +1964,7 @@ impl App {
                     return Task::none();
                 };
                 if f.shared {
-                    return self.toast("Shared folders are edited in the official app.".into());
+                    return self.toast(tr("Shared folders are edited in the official app.").into());
                 }
                 self.folder_editor = Some(folders::FolderEditor::edit(f));
                 operation::focus(Id::new(FOLDER_TITLE_ID))
@@ -2056,7 +2153,7 @@ impl App {
                 Task::perform(
                     async move {
                         rfd::AsyncFileDialog::new()
-                            .set_title("Save file")
+                            .set_title(tr("Save file"))
                             .set_file_name(suggested)
                             .save_file()
                             .await
@@ -2169,6 +2266,13 @@ impl App {
             }
             Ui::SetStartMinimized(on) => {
                 self.prefs.start_minimized = on;
+                self.save_prefs()
+            }
+            Ui::SetLanguage(pref) => {
+                self.prefs.language = pref;
+                crate::i18n::set_lang(pref.resolve());
+                // The tray menu's labels are not part of its model: resend it.
+                self.tray_sent = None;
                 self.save_prefs()
             }
             Ui::SetAutostart(on) => {
@@ -2387,8 +2491,8 @@ impl App {
                 };
                 let attach = self.update_ui(Ui::FilePicked(Some(first)));
                 if n > 1 {
-                    let t =
-                        self.toast("Only one file is sent at a time: attached the first.".into());
+                    let t = self
+                        .toast(tr("Only one file is sent at a time: attached the first.").into());
                     Task::batch([attach, t])
                 } else {
                     attach
@@ -2454,11 +2558,7 @@ impl App {
         };
         let mut pending = ChatMessage::text(chat, 0, true, self.now_ts(), &caption);
         pending.reply_to = reply_to;
-        pending.media = Some(Media::File {
-            name: file.name.clone(),
-            size: file.size,
-            mime: String::new(),
-        });
+        pending.media = Some(pending_media(&file));
         let temp = match &mut self.conversation {
             Some(conv) => conv.push_pending(pending),
             None => return Task::none(),
@@ -2510,13 +2610,14 @@ impl App {
         }
         if crate::media::is_save_only(&name) {
             let t = self.toast(
-                "For your safety this file type is not opened automatically. Choose where to save it."
+                tr("For your safety this file type is not opened automatically. Choose where to save it.")
                     .into(),
             );
             return Task::batch([t, self.update_ui(Ui::SaveMedia(chat, id))]);
         }
         if size > crate::media::MAX_OPEN_BYTES {
-            return self.toast("This file is too large to open directly. Use “Save as…”.".into());
+            return self
+                .toast(tr("This file is too large to open directly. Use “Save as…”.").into());
         }
         let Some(api) = self.api.clone() else {
             return Task::none();
@@ -2997,7 +3098,9 @@ impl App {
                             scroll,
                         ];
                         if missing {
-                            tasks.push(self.toast("That message is no longer available.".into()));
+                            tasks.push(
+                                self.toast(tr("That message is no longer available.").into()),
+                            );
                             tasks.push(self.reattach());
                         }
                         Task::batch(tasks)
@@ -3097,16 +3200,19 @@ impl App {
                 self.on_error(error)
             }
             Done::FileStat { path, result } => match result {
-                Ok((_, true)) => self.toast("Folders can't be sent. Drop a file instead.".into()),
-                Ok((size, false)) => {
+                Ok(FileProbe { is_dir: true, .. }) => {
+                    self.toast(tr("Folders can't be sent. Drop a file instead.").into())
+                }
+                Ok(FileProbe { size, kind, .. }) => {
                     self.drop_pending();
                     self.pending_file = Some(PendingFile {
                         temp: path.starts_with(self.config.paste_dir()),
                         name: path
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| "file".into()),
-                        kind: UploadKind::for_path(&path),
+                            .unwrap_or_else(|| tr("file").into()),
+                        kind,
+                        detected: kind,
                         size,
                         path,
                     });
@@ -3131,7 +3237,7 @@ impl App {
             Done::Pasted(clip) => self.on_pasted(clip),
             Done::PasteSaved(Ok(path)) => self.update_ui(Ui::FilePicked(Some(path))),
             Done::PasteSaved(Err(e)) => self.on_error(e),
-            Done::ImageCopied(Ok(())) => self.toast("Image copied.".into()),
+            Done::ImageCopied(Ok(())) => self.toast(tr("Image copied.").into()),
             Done::ImageCopied(Err(e)) => self.on_error(e),
             Done::PeerInfo { chat, result } => {
                 // The ⋮ menu needs `blocked` even when the panel is closed.
@@ -3243,7 +3349,7 @@ impl App {
             Done::LinkOpened(Ok(())) => Task::none(),
             Done::LinkOpened(Err(e)) => {
                 warn!(error = %e, "could not open link");
-                self.toast("Could not open the link.".into())
+                self.toast(tr("Could not open the link.").into())
             }
             Done::Folders(Ok(list)) => {
                 self.folders.set_list(list);
@@ -3280,7 +3386,7 @@ impl App {
                     Task::batch([persist, self.on_error(e)])
                 }
             },
-            Done::MediaSaved(Ok(())) => self.toast("File saved.".into()),
+            Done::MediaSaved(Ok(())) => self.toast(tr("File saved.").into()),
             Done::MediaSaved(Err(e)) => self.on_error(e),
             Done::Photo { key, result } => {
                 self.photo_loading.remove(&key);
@@ -3334,7 +3440,7 @@ impl App {
             Done::FileOpened(Ok(())) => Task::none(),
             Done::FileOpened(Err(e)) => {
                 warn!(error = %e, "could not open file");
-                self.toast("No application could open this file. Use “Save as…”.".into())
+                self.toast(tr("No application could open this file. Use “Save as…”.").into())
             }
             Done::LoggedOut => {
                 self.reset_session();
@@ -3363,6 +3469,13 @@ impl App {
             Done::WindowOpened(id) => {
                 window::scale_factor(id).map(|f| Message::Ui(Ui::Rescaled(f)))
             }
+            Done::DropTarget(id, target) => {
+                // A target for a window closed in the meantime is dropped here.
+                if Some(id) == self.window_id {
+                    self.dnd = Some(target);
+                }
+                Task::none()
+            }
             Done::AutostartSet(Ok(on)) => {
                 self.autostart = on;
                 Task::none()
@@ -3370,7 +3483,7 @@ impl App {
             Done::AutostartSet(Err(e)) => {
                 warn!(error = %e, "could not change autostart");
                 self.autostart = crate::autostart::system_is_enabled();
-                self.toast("Could not change the launch-at-login setting".into())
+                self.toast(tr("Could not change the launch-at-login setting").into())
             }
         }
     }

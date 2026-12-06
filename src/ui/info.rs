@@ -11,6 +11,7 @@ use super::icons::Icon;
 use super::theme::{self, FONT_SEMIBOLD};
 use super::widgets::{avatar_photo, emoji_plain, emoji_title, icon};
 use crate::app::{App, Message, Ui};
+use crate::i18n::{tr, trf};
 use crate::model::{ChatKind, SharedBody, SharedItem, SharedKind};
 
 use crate::app::info::{CELL, COLUMNS, FOOTER_H, GAP, GRID_PAD, ROW_H, grid_rows};
@@ -24,7 +25,7 @@ pub fn view<'a>(app: &'a App) -> Option<Element<'a, Message>> {
 
     let top = container(
         row![
-            text("Info")
+            text(tr("Info"))
                 .size(m.font_l)
                 .font(FONT_SEMIBOLD)
                 .color(p.text_primary)
@@ -44,11 +45,19 @@ pub fn view<'a>(app: &'a App) -> Option<Element<'a, Message>> {
 
     // Who: avatar, name, short status.
     let status = match (chat.kind, panel.info.as_ref().and_then(|i| i.members)) {
-        (ChatKind::Group, Some(n)) => format!("{} members", format::badge_count_full(n)),
-        (ChatKind::Channel, Some(n)) => format!("{} subscribers", format::badge_count_full(n)),
-        (ChatKind::Group, None) => "group".to_owned(),
-        (ChatKind::Channel, None) => "channel".to_owned(),
-        (ChatKind::Bot, _) => "bot".to_owned(),
+        (ChatKind::Group, Some(1)) => tr("1 member").to_owned(),
+        (ChatKind::Group, Some(n)) => trf(
+            tr("{count} members"),
+            &[("count", &format::badge_count_full(n))],
+        ),
+        (ChatKind::Channel, Some(1)) => tr("1 subscriber").to_owned(),
+        (ChatKind::Channel, Some(n)) => trf(
+            tr("{count} subscribers"),
+            &[("count", &format::badge_count_full(n))],
+        ),
+        (ChatKind::Group, None) => tr("group").to_owned(),
+        (ChatKind::Channel, None) => tr("channel").to_owned(),
+        (ChatKind::Bot, _) => tr("bot").to_owned(),
         (ChatKind::SavedMessages, _) => String::new(),
         _ => format::presence_text(chat.presence, app.now, app.tz_offset).0,
     };
@@ -94,7 +103,7 @@ pub fn view<'a>(app: &'a App) -> Option<Element<'a, Message>> {
                     .size(m.font_m)
                     .color(p.text_primary)
                     .into(),
-                "Phone",
+                tr("Phone"),
             ));
         }
         if let Some(u) = &info.username {
@@ -104,7 +113,7 @@ pub fn view<'a>(app: &'a App) -> Option<Element<'a, Message>> {
                     .size(m.font_m)
                     .color(p.text_primary)
                     .into(),
-                "Username",
+                tr("Username"),
             ));
         }
         if let Some(about) = &info.about {
@@ -112,9 +121,9 @@ pub fn view<'a>(app: &'a App) -> Option<Element<'a, Message>> {
                 Icon::Info,
                 emoji_plain(about.clone(), m.font_m, p.text_primary),
                 if chat.kind == ChatKind::User {
-                    "Bio"
+                    tr("Bio")
                 } else {
-                    "Description"
+                    tr("Description")
                 },
             ));
         }
@@ -133,7 +142,7 @@ pub fn view<'a>(app: &'a App) -> Option<Element<'a, Message>> {
                         p.text_muted
                     ))
                     .width(28),
-                    text("Notifications")
+                    text(tr("Notifications"))
                         .size(m.font_m)
                         .color(p.text_primary)
                         .width(Length::Fill),
@@ -236,11 +245,14 @@ fn tab_content<'a>(app: &'a App, chat: i64, kind: SharedKind) -> Element<'a, Mes
     }
     let mut footer = Column::new().width(Length::Fill);
     let note = if tab.loading() {
-        Some("Loading…".to_owned())
+        Some(tr("Loading…").to_owned())
     } else if tab.failed {
         None
     } else if tab.loaded && tab.items.is_empty() {
-        Some(format!("No {} yet", kind.label().to_lowercase()))
+        Some(trf(
+            tr("No {kind} yet"),
+            &[("kind", &kind.label().to_lowercase())],
+        ))
     } else {
         None
     };
@@ -256,7 +268,7 @@ fn tab_content<'a>(app: &'a App, chat: i64, kind: SharedKind) -> Element<'a, Mes
         footer = footer.push(
             container(
                 button(
-                    text("Could not load. Try again")
+                    text(tr("Could not load. Try again"))
                         .size(m.font_s)
                         .color(p.link),
                 )
@@ -305,7 +317,7 @@ fn thumb_cell<'a>(app: &'a App, chat: i64, item: &'a SharedItem) -> Element<'a, 
     let mut layers = iced::widget::stack![inner].width(CELL).height(CELL);
     let badge = match item.body {
         SharedBody::Video { seconds, .. } => Some(format::duration(seconds)),
-        SharedBody::Gif { .. } => Some("GIF".to_owned()),
+        SharedBody::Gif { .. } => Some(tr("GIF").to_owned()),
         _ => None,
     };
     if let Some(b) = badge {
@@ -342,7 +354,10 @@ fn list_row<'a>(app: &'a App, chat: i64, item: &'a SharedItem) -> Element<'a, Me
         SharedBody::File { name, size, .. } => (
             circle(Icon::File).into(),
             format::ellipsize(name, 30),
-            format!("{} · {when}", format::file_size(*size)),
+            trf(
+                tr("{size} · {when}"),
+                &[("size", &format::file_size(*size)), ("when", &when)],
+            ),
             open_message(chat, item),
         ),
         SharedBody::Audio {
@@ -352,21 +367,33 @@ fn list_row<'a>(app: &'a App, chat: i64, item: &'a SharedItem) -> Element<'a, Me
             seconds,
         } => (
             circle(Icon::Music).into(),
-            format::ellipsize(title.as_deref().or(name.as_deref()).unwrap_or("Audio"), 30),
-            format!(
-                "{}{} · {when}",
-                performer
-                    .as_deref()
-                    .map(|a| format!("{a} · "))
-                    .unwrap_or_default(),
-                format::duration(*seconds)
+            format::ellipsize(
+                title.as_deref().or(name.as_deref()).unwrap_or(tr("Audio")),
+                30,
+            ),
+            trf(
+                tr("{performer}{duration} · {when}"),
+                &[
+                    (
+                        "performer",
+                        &performer
+                            .as_deref()
+                            .map(|a| format!("{a} · "))
+                            .unwrap_or_default(),
+                    ),
+                    ("duration", &format::duration(*seconds)),
+                    ("when", &when),
+                ],
             ),
             open_message(chat, item),
         ),
         SharedBody::Voice { seconds } => (
             circle(Icon::Mic).into(),
-            "Voice message".to_owned(),
-            format!("{} · {when}", format::duration(*seconds)),
+            tr("Voice message").to_owned(),
+            trf(
+                tr("{size} · {when}"),
+                &[("size", &format::duration(*seconds)), ("when", &when)],
+            ),
             open_message(chat, item),
         ),
         SharedBody::Link {
@@ -420,7 +447,7 @@ fn call_action<'a>(app: &'a App, chat: &'a crate::model::Chat) -> Element<'a, Me
     button(
         row![
             icon(Icon::Phone, 18.0, p.link),
-            text("Call").size(app.theme.metrics.font_m)
+            text(tr("Call")).size(app.theme.metrics.font_m)
         ]
         .spacing(6)
         .align_y(Alignment::Center),

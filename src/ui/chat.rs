@@ -12,6 +12,7 @@ use super::theme::{self, FONT_SEMIBOLD, NAME_COLORS};
 use super::widgets::{EMOJI_FONT, avatar_photo, emoji_plain, emoji_text, emoji_title, icon};
 use crate::app::state::ComposeMode;
 use crate::app::{App, COMPOSER_ID, HISTORY_ID, Message, Ui};
+use crate::i18n::{tr, trf};
 use crate::model::{Chat, ChatKind, Media, Message as ChatMessage, SendState, avatar_color_index};
 
 pub const QUICK_REACTIONS: [&str; 8] = ["👍", "❤️", "🔥", "😂", "😮", "😢", "🎉", "🙏"];
@@ -25,7 +26,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let (Some(chat_id), Some(conv)) = (app.selected, &app.conversation) else {
         return container(
             container(
-                text("Select a chat to start messaging")
+                text(tr("Select a chat to start messaging"))
                     .size(app.theme.metrics.font_s)
                     .color(Color::WHITE),
             )
@@ -92,9 +93,9 @@ fn header<'a>(app: &'a App, chat: Option<&'a Chat>) -> Element<'a, Message> {
     let title = chat.map_or("", |c| c.title.as_str());
     let typing = chat.and_then(|c| app.typing_status(c.id));
     let (mut status, mut live) = match chat.map(|c| c.kind) {
-        Some(ChatKind::Bot) => ("bot".to_owned(), false),
-        Some(ChatKind::Group) => ("group".to_owned(), false),
-        Some(ChatKind::Channel) => ("channel".to_owned(), false),
+        Some(ChatKind::Bot) => (tr("bot").to_owned(), false),
+        Some(ChatKind::Group) => (tr("group").to_owned(), false),
+        Some(ChatKind::Channel) => (tr("channel").to_owned(), false),
         Some(ChatKind::SavedMessages) => (String::new(), false),
         Some(_) => format::presence_text(
             chat.map_or(crate::model::Presence::Unknown, |c| c.presence),
@@ -196,7 +197,7 @@ fn history<'a>(
     });
     if loading {
         col = col.push(
-            container(pill(app, "Loading…".into()))
+            container(pill(app, tr("Loading…").into()))
                 .width(Length::Fill)
                 .align_x(Alignment::Center),
         );
@@ -219,7 +220,7 @@ fn history<'a>(
         }
         if msg.service {
             col = col.push(
-                container(pill(app, msg.text.clone()))
+                container(pill(app, crate::i18n::tr_text(&msg.text)))
                     .width(Length::Fill)
                     .align_x(Alignment::Center)
                     .padding([4, 0]),
@@ -347,7 +348,7 @@ fn message_row<'a>(
     let time_col = if out { p.time_out } else { p.time_in };
     let mut meta = row![].spacing(3).align_y(Alignment::Center);
     if msg.edited {
-        meta = meta.push(text("edited").size(m.font_xs).color(time_col));
+        meta = meta.push(text(tr("edited")).size(m.font_xs).color(time_col));
     }
     meta = meta.push(
         text(format::clock(msg.date, app.tz_offset))
@@ -495,7 +496,9 @@ fn reply_quote<'a>(
     let target = app.conversation.as_ref().and_then(|c| c.get(reply_id));
     let (name, color) = match target {
         Some(r) if r.outgoing => (
-            app.me.as_ref().map_or("You".to_owned(), |u| u.name.clone()),
+            app.me
+                .as_ref()
+                .map_or(tr("You").to_owned(), |u| u.name.clone()),
             if out { Color::WHITE } else { p.link },
         ),
         Some(r) => (
@@ -509,9 +512,9 @@ fn reply_quote<'a>(
                 sender_color(r.sender_id)
             },
         ),
-        None => ("Message".into(), p.link),
+        None => (tr("Message").into(), p.link),
     };
-    let preview = target.map_or_else(|| "Deleted message".to_owned(), |r| r.preview());
+    let preview = target.map_or_else(|| tr("Deleted message").to_owned(), |r| r.preview());
     let bar = if out { Color::WHITE } else { color };
     container(
         row![
@@ -562,9 +565,14 @@ fn media_view<'a>(app: &'a App, msg: &'a ChatMessage, media: &'a Media) -> Eleme
                     .style(theme::pill(p.bg_hover, m.bubble_radius - 3.0))
                     .into(),
             };
-            mouse_area(inner)
-                .on_press(Message::Ui(Ui::OpenMedia(msg.chat_id, msg.id)))
-                .into()
+            // A photo still being sent has nothing to open yet.
+            if msg.id > 0 {
+                mouse_area(inner)
+                    .on_press(Message::Ui(Ui::OpenMedia(msg.chat_id, msg.id)))
+                    .into()
+            } else {
+                inner
+            }
         }
         Media::File { name, size, .. } => {
             let circle = container(icon(Icon::File, 22.0, Color::WHITE))
@@ -596,7 +604,7 @@ fn media_view<'a>(app: &'a App, msg: &'a ChatMessage, media: &'a Media) -> Eleme
             .into()
         }
         Media::Sticker { emoji } => text(emoji.clone()).size(72).font(EMOJI_FONT).into(),
-        Media::Other { label } => text(label.clone())
+        Media::Other { label } => text(crate::i18n::tr_text(label))
             .size(m.font_m)
             .color(if out { p.time_out } else { p.link })
             .into(),
@@ -653,13 +661,18 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> 
     let mut items = column![
         strip,
         container(divider).padding([theme::MENU_PADDING, 0.0]),
-        item(Icon::Reply, "Reply", Message::Ui(Ui::Reply(msg.id)), false),
+        item(
+            Icon::Reply,
+            tr("Reply"),
+            Message::Ui(Ui::Reply(msg.id)),
+            false
+        ),
     ]
     .spacing(0);
     if msg.outgoing && msg.media.is_none() {
         items = items.push(item(
             Icon::Pencil,
-            "Edit",
+            tr("Edit"),
             Message::Ui(Ui::Edit(msg.id)),
             false,
         ));
@@ -667,7 +680,7 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> 
     if !msg.text.is_empty() {
         items = items.push(item(
             Icon::Copy,
-            "Copy Text",
+            tr("Copy Text"),
             Message::Ui(Ui::Copy(msg.id)),
             false,
         ));
@@ -675,7 +688,7 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> 
     if matches!(msg.media, Some(Media::Photo { .. })) {
         items = items.push(item(
             Icon::Copy,
-            "Copy Image",
+            tr("Copy Image"),
             Message::Ui(Ui::CopyImage(msg.chat_id, msg.id)),
             false,
         ));
@@ -683,14 +696,14 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> 
     if matches!(msg.media, Some(Media::File { .. } | Media::Photo { .. })) {
         items = items.push(item(
             Icon::Download,
-            "Save As…",
+            tr("Save As…"),
             Message::Ui(Ui::SaveMedia(msg.chat_id, msg.id)),
             false,
         ));
     }
     items = items.push(item(
         Icon::Trash,
-        "Delete",
+        tr("Delete"),
         Message::Ui(Ui::Delete(msg.id)),
         true,
     ));
@@ -744,7 +757,7 @@ fn compose_bar(app: &App) -> Element<'_, Message> {
         ComposeMode::Reply(id) => {
             let target = conv.and_then(|c| c.get(id));
             let who = match target {
-                Some(r) if r.outgoing => "yourself".to_owned(),
+                Some(r) if r.outgoing => tr("yourself").to_owned(),
                 Some(r) => r
                     .sender_name
                     .clone()
@@ -758,13 +771,13 @@ fn compose_bar(app: &App) -> Element<'_, Message> {
             };
             (
                 Icon::Reply,
-                format!("Reply to {who}"),
+                trf(tr("Reply to {who}"), &[("who", &who)]),
                 target.map(|r| r.preview()).unwrap_or_default(),
             )
         }
         ComposeMode::Edit(id) => (
             Icon::Pencil,
-            "Edit message".to_owned(),
+            tr("Edit message").to_owned(),
             conv.and_then(|c| c.get(id))
                 .map(|r| r.preview())
                 .unwrap_or_default(),
@@ -798,39 +811,56 @@ fn compose_bar(app: &App) -> Element<'_, Message> {
 fn pending_file_bar<'a>(app: &'a App, f: &'a crate::app::PendingFile) -> Element<'a, Message> {
     let t = &app.theme;
     let (p, m) = (t.palette, t.metrics);
-    let kind = match f.kind {
-        crate::net::UploadKind::Photo => "Send as photo",
-        crate::net::UploadKind::Document => "Send as file",
+    use crate::net::UploadKind as K;
+    let (kind, glyph) = match f.kind {
+        K::Photo { .. } => (tr("Send as photo"), Icon::Image),
+        K::Video(_) => (tr("Send as video"), Icon::Film),
+        K::Animation => (tr("Send as GIF"), Icon::ImagePlay),
+        K::Audio(_) => (tr("Send as audio"), Icon::Music),
+        K::Document => (tr("Send as file"), Icon::File),
     };
+    // Media can go as a plain file instead, and back.
+    let switch: Option<Element<'a, Message>> = f.detected.is_media().then(|| {
+        let label = if f.kind.is_media() {
+            tr("Send as file instead")
+        } else {
+            tr("Send as media")
+        };
+        button(text(label).size(m.font_s).color(p.link))
+            .padding([6, 8])
+            .on_press(Message::Ui(Ui::TogglePendingAsFile))
+            .style(theme::link_button(p))
+            .into()
+    });
     container(
         row![
-            icon(
-                if f.kind == crate::net::UploadKind::Photo {
-                    Icon::Image
-                } else {
-                    Icon::File
-                },
-                22.0,
-                p.link
-            ),
+            icon(glyph, 22.0, p.link),
             column![
-                text(format!("{kind} · {}", format::file_size(f.size)))
-                    .size(m.font_s)
-                    .font(FONT_SEMIBOLD)
-                    .color(p.link),
+                text(trf(
+                    tr("{kind} · {size}"),
+                    &[("kind", &kind), ("size", &format::file_size(f.size))],
+                ))
+                .size(m.font_s)
+                .font(FONT_SEMIBOLD)
+                .color(p.link),
                 emoji_plain(format::ellipsize(&f.name, 70), m.font_s, p.text_primary),
             ]
             .spacing(1)
             .width(Length::Fill),
-            button(text("Send").size(m.font_s).font(FONT_SEMIBOLD))
+        ]
+        .push(switch)
+        .push(
+            button(text(tr("Send")).size(m.font_s).font(FONT_SEMIBOLD))
                 .padding([6, 14])
                 .on_press(Message::Ui(Ui::SendPendingFile))
                 .style(theme::primary_button(p)),
+        )
+        .push(
             button(icon(Icon::X, 20.0, p.text_secondary))
                 .padding(6)
                 .on_press(Message::Ui(Ui::CancelPendingFile))
                 .style(theme::icon_button(p, true)),
-        ]
+        )
         .spacing(12)
         .align_y(Alignment::Center),
     )
@@ -853,7 +883,7 @@ fn composer(app: &App) -> Element<'_, Message> {
     container(
         row![
             ib(Icon::Paperclip, p.text_muted, Message::Ui(Ui::Attach)),
-            text_input("Write a message…", &app.composer)
+            text_input(tr("Write a message…"), &app.composer)
                 .id(COMPOSER_ID)
                 .on_input(|s| Message::Ui(Ui::ComposerChanged(s)))
                 .on_paste(|s| Message::Ui(Ui::TextPasted(s)))

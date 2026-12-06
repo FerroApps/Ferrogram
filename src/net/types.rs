@@ -3,6 +3,7 @@
 //! Everything here is a pure function over `tl::enums::*` so it can be unit
 //! tested with hand-built fixtures, without a connection or a `Client`.
 
+use crate::i18n::{tr, trf};
 use grammers_client::tl;
 
 use super::Event;
@@ -90,22 +91,24 @@ fn reply_to_id(h: &tl::enums::MessageReplyHeader) -> Option<i32> {
 pub fn service_text(action: &tl::enums::MessageAction) -> String {
     use tl::enums::MessageAction as A;
     match action {
-        A::ChatCreate(a) => format!("Group “{}” created", a.title),
-        A::ChannelCreate(a) => format!("Channel “{}” created", a.title),
-        A::ChatEditTitle(a) => format!("Title changed to “{}”", a.title),
-        A::ChatEditPhoto(_) => "Group photo updated".into(),
-        A::ChatAddUser(_) => "New member added".into(),
-        A::ChatDeleteUser(_) => "A member left the group".into(),
-        A::ChatJoinedByLink(_) | A::ChatJoinedByRequest => "A member joined via invite link".into(),
-        A::PinMessage => "Message pinned".into(),
+        A::ChatCreate(a) => trf(tr("Group “{title}” created"), &[("title", &a.title)]),
+        A::ChannelCreate(a) => trf(tr("Channel “{title}” created"), &[("title", &a.title)]),
+        A::ChatEditTitle(a) => trf(tr("Title changed to “{title}”"), &[("title", &a.title)]),
+        A::ChatEditPhoto(_) => tr("Group photo updated").into(),
+        A::ChatAddUser(_) => tr("New member added").into(),
+        A::ChatDeleteUser(_) => tr("A member left the group").into(),
+        A::ChatJoinedByLink(_) | A::ChatJoinedByRequest => {
+            tr("A member joined via invite link").into()
+        }
+        A::PinMessage => tr("Message pinned").into(),
         A::PhoneCall(c) => call_label(
             false,
             c.reason.as_ref().map(discard_reason_from_tl),
             c.duration,
         ),
-        A::ContactSignUp => "Joined Telegram".into(),
-        A::HistoryClear => "History cleared".into(),
-        _ => "Service message".into(),
+        A::ContactSignUp => tr("Joined Telegram").into(),
+        A::HistoryClear => tr("History cleared").into(),
+        _ => tr("Service message").into(),
     }
 }
 
@@ -123,26 +126,26 @@ pub fn media_from_tl(media: &tl::enums::MessageMedia) -> Option<Media> {
                 })
             }
             _ => Some(Media::Other {
-                label: "Photo (expired)".into(),
+                label: tr("Photo (expired)").into(),
             }),
         },
         M::Document(d) => match &d.document {
             Some(tl::enums::Document::Document(doc)) => Some(document_media(doc, d.voice, d.round)),
             _ => Some(Media::Other {
-                label: "File (expired)".into(),
+                label: tr("File (expired)").into(),
             }),
         },
         M::Geo(_) | M::GeoLive(_) => Some(Media::Other {
-            label: "Location".into(),
+            label: tr("Location").into(),
         }),
         M::Venue(v) => Some(Media::Other {
-            label: format!("Venue: {}", v.title),
+            label: trf(tr("Venue: {title}"), &[("title", &v.title)]),
         }),
         M::Contact(_) => Some(Media::Other {
-            label: "Contact".into(),
+            label: tr("Contact").into(),
         }),
         M::Poll(_) => Some(Media::Other {
-            label: "Poll".into(),
+            label: tr("Poll").into(),
         }),
         M::Dice(d) => Some(Media::Other {
             label: format!("{} {}", d.emoticon, d.value),
@@ -151,7 +154,7 @@ pub fn media_from_tl(media: &tl::enums::MessageMedia) -> Option<Media> {
         // without media.
         M::WebPage(_) => None,
         _ => Some(Media::Other {
-            label: "Unsupported media".into(),
+            label: tr("Unsupported media").into(),
         }),
     }
 }
@@ -175,26 +178,89 @@ fn document_media(doc: &tl::types::Document, voice: bool, round: bool) -> Media 
     }
     if voice {
         return Media::Other {
-            label: "Voice message".into(),
+            label: tr("Voice message").into(),
         };
     }
     if round {
         return Media::Other {
-            label: "Video message".into(),
+            label: tr("Video message").into(),
         };
     }
     let fallback = if video {
-        "Video"
+        tr("Video")
     } else if audio {
-        "Audio"
+        tr("Audio")
     } else {
-        "File"
+        tr("File")
     };
     Media::File {
         name: name.unwrap_or_else(|| fallback.into()),
         size: u64::try_from(doc.size).unwrap_or(0),
         mime: doc.mime_type.clone(),
     }
+}
+
+/// The `InputMedia` for an uploaded video, GIF or audio file: a document
+/// whose attributes tell Telegram how to show it (a playable video, a GIF
+/// animation, an audio track), with the MIME type taken from the content
+/// rather than the name. `None` for photos and plain files, which grammers'
+/// `InputMessage::photo` / `file` build.
+pub fn media_document(
+    file: tl::enums::InputFile,
+    name: &str,
+    kind: &super::UploadKind,
+) -> Option<tl::enums::InputMedia> {
+    use super::UploadKind as K;
+    use tl::enums::DocumentAttribute as A;
+    let file_name = A::Filename(tl::types::DocumentAttributeFilename {
+        file_name: name.to_owned(),
+    });
+    let (mime, mut attributes) = match kind {
+        K::Video(v) => (
+            v.mime.to_owned(),
+            vec![A::Video(tl::types::DocumentAttributeVideo {
+                round_message: false,
+                supports_streaming: v.streaming,
+                nosound: false,
+                duration: v.duration_ms as f64 / 1000.0,
+                // 1x1 = unknown, like other clients without a probe.
+                w: i32::try_from(v.width.max(1)).unwrap_or(1),
+                h: i32::try_from(v.height.max(1)).unwrap_or(1),
+                preload_prefix_size: None,
+                video_start_ts: None,
+                video_codec: None,
+            })],
+        ),
+        K::Animation => ("image/gif".to_owned(), vec![A::Animated]),
+        K::Audio(a) => (
+            a.mime.to_owned(),
+            vec![A::Audio(tl::types::DocumentAttributeAudio {
+                voice: false,
+                duration: i32::try_from(a.duration_ms / 1000).unwrap_or(i32::MAX),
+                title: None,
+                performer: None,
+                waveform: None,
+            })],
+        ),
+        K::Photo { .. } | K::Document => return None,
+    };
+    attributes.push(file_name);
+    Some(
+        tl::types::InputMediaUploadedDocument {
+            nosound_video: false,
+            force_file: false,
+            spoiler: false,
+            file,
+            thumb: None,
+            mime_type: mime,
+            attributes,
+            stickers: None,
+            video_cover: None,
+            video_timestamp: None,
+            ttl_seconds: None,
+        }
+        .into(),
+    )
 }
 
 /// (w, h) of the largest available size of a photo.
@@ -563,7 +629,7 @@ pub fn shared_item_from_tl(raw: &tl::enums::Message, kind: SharedKind) -> Option
                     }))
                 }
                 SharedKind::Files => Some(item(SharedBody::File {
-                    name: name.unwrap_or_else(|| "File".into()),
+                    name: name.unwrap_or_else(|| tr("File").into()),
                     size: u64::try_from(doc.size).unwrap_or(0),
                     mime: doc.mime_type.clone(),
                 })),
@@ -1018,13 +1084,15 @@ pub fn call_label(out: bool, reason: Option<DiscardReason>, duration: Option<i32
         }
     });
     match (out, reason, dur) {
-        (true, Some(DiscardReason::Missed), None) => "Cancelled call".into(),
-        (true, Some(DiscardReason::Busy), None) => "Declined call".into(),
-        (false, Some(DiscardReason::Missed | DiscardReason::Busy), None) => "Missed call".into(),
-        (true, _, Some(d)) => format!("Outgoing call ({d})"),
-        (false, _, Some(d)) => format!("Incoming call ({d})"),
-        (true, _, None) => "Outgoing call".into(),
-        (false, _, None) => "Incoming call".into(),
+        (true, Some(DiscardReason::Missed), None) => tr("Cancelled call").into(),
+        (true, Some(DiscardReason::Busy), None) => tr("Declined call").into(),
+        (false, Some(DiscardReason::Missed | DiscardReason::Busy), None) => {
+            tr("Missed call").into()
+        }
+        (true, _, Some(d)) => trf(tr("Outgoing call ({duration})"), &[("duration", &d)]),
+        (false, _, Some(d)) => trf(tr("Incoming call ({duration})"), &[("duration", &d)]),
+        (true, _, None) => tr("Outgoing call").into(),
+        (false, _, None) => tr("Incoming call").into(),
     }
 }
 

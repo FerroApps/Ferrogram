@@ -7,6 +7,7 @@
 //! pool: a download in progress must never hold up quitting (the runtime
 //! waits for blocking-pool tasks when it shuts down).
 
+use crate::i18n::tr;
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -180,9 +181,11 @@ impl App {
                 if let Some(r) = released {
                     crate::instance::acquire(&r.name, crate::instance::Ask::Nothing, r.sink);
                 }
-                self.toast(format!(
-                    "Could not restart ({}); the new version runs on next start",
-                    e.kind()
+                self.toast(crate::i18n::trf(
+                    crate::i18n::tr(
+                        "Could not restart ({reason}); the new version runs on next start",
+                    ),
+                    &[("reason", &e.kind())],
                 ))
             }
         }
@@ -237,7 +240,7 @@ impl App {
                 let cmd = crate::update::cargo_install_command();
                 Task::batch([
                     iced::clipboard::write(cmd),
-                    self.toast("Command copied".into()),
+                    self.toast(tr("Command copied").into()),
                 ])
             }
             Ui::SetCheckUpdates(on) => {
