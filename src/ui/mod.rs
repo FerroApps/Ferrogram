@@ -8,6 +8,7 @@ pub mod format;
 pub mod icons;
 pub mod info;
 pub mod login;
+pub mod poll;
 pub mod settings;
 pub mod sidebar;
 pub mod theme;
@@ -64,6 +65,9 @@ fn main_view(app: &App) -> Element<'_, Message> {
     }
     if let Some(menu) = chatmenu::header_menu(app) {
         layers = layers.push(menu);
+    }
+    if let Some(dialog) = poll::dialog(app) {
+        layers = layers.push(dialog);
     }
     if let Some(dialog) = chatmenu::confirm_dialog(app) {
         layers = layers.push(dialog);

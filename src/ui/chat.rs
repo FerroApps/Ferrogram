@@ -1,8 +1,8 @@
 //! Right pane: header, history with bubbles, reply/edit bar, composer.
 
 use iced::widget::{
-    Column, Space, button, column, container, image, mouse_area, opaque, row, scrollable, stack,
-    svg, text, text_input,
+    Column, Space, button, column, container, image, mouse_area, opaque, responsive, row,
+    scrollable, stack, svg, text, text_input, tooltip,
 };
 use iced::{Alignment, Color, ContentFit, Element, Length, Padding};
 
@@ -68,6 +68,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
     if app.emoji_open {
         layers = layers.push(emoji_panel(app));
     }
+    if let Some(menu) = super::poll::attach_menu(app) {
+        layers = layers.push(menu);
+    }
     col = col.push(layers);
     if app.compose_mode != ComposeMode::Normal {
         col = col.push(compose_bar(app));
@@ -123,6 +126,12 @@ fn header<'a>(app: &'a App, chat: Option<&'a Chat>) -> Element<'a, Message> {
             .style(theme::fill(p.bg_sidebar))
             .into();
     }
+    // Only private chats with a person can be called (no group calls yet,
+    // and bots / Saved Messages cannot be called): elsewhere the button is
+    // left out instead of sitting there disabled but looking clickable.
+    let call = chat
+        .filter(|c| c.kind == ChatKind::User && app.me.as_ref().is_none_or(|me| me.id != c.id))
+        .map(|c| ib(Icon::Phone, Some(Message::Ui(Ui::CallStart(c.id)))));
     container(
         row![
             mouse_area(
@@ -151,13 +160,9 @@ fn header<'a>(app: &'a App, chat: Option<&'a Chat>) -> Element<'a, Message> {
             .interaction(iced::mouse::Interaction::Pointer),
             Space::new().width(Length::Fill),
             ib(Icon::Search, Some(Message::Ui(Ui::ToggleChatSearch))),
-            ib(
-                Icon::Phone,
-                chat.filter(|c| c.kind == ChatKind::User)
-                    .map(|c| Message::Ui(Ui::CallStart(c.id))),
-            ),
-            ib(Icon::More, Some(Message::Ui(Ui::ToggleHeaderMenu))),
         ]
+        .push(call)
+        .push(ib(Icon::More, Some(Message::Ui(Ui::ToggleHeaderMenu))))
         .spacing(10)
         .align_y(Alignment::Center),
     )
@@ -544,18 +549,12 @@ fn media_view<'a>(app: &'a App, msg: &'a ChatMessage, media: &'a Media) -> Eleme
     let out = msg.outgoing;
     match media {
         Media::Photo { width, height, .. } => {
-            let w = 360.0_f32;
-            let ratio = if *width > 0 {
-                *height as f32 / *width as f32
-            } else {
-                0.66
-            };
-            let h = (w * ratio).clamp(120.0, 420.0);
+            let (w, h) = theme::photo_box(*width, *height);
             let inner: Element<'a, Message> = match app.photos.peek(&(msg.chat_id, msg.id)) {
                 Some(handle) => image(handle.clone())
                     .width(w)
                     .height(h)
-                    .content_fit(ContentFit::Cover)
+                    .content_fit(ContentFit::Contain)
                     .border_radius(m.bubble_radius - 3.0)
                     .into(),
                 None => container(icon(Icon::Image, 40.0, p.text_muted))
@@ -604,6 +603,7 @@ fn media_view<'a>(app: &'a App, msg: &'a ChatMessage, media: &'a Media) -> Eleme
             .into()
         }
         Media::Sticker { emoji } => text(emoji.clone()).size(72).font(EMOJI_FONT).into(),
+        Media::Poll(poll) => super::poll::bubble(app, msg, poll),
         Media::Other { label } => text(crate::i18n::tr_text(label))
             .size(m.font_m)
             .color(if out { p.time_out } else { p.link })
@@ -698,6 +698,18 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> 
             Icon::Download,
             tr("Save As…"),
             Message::Ui(Ui::SaveMedia(msg.chat_id, msg.id)),
+            false,
+        ));
+    }
+    if let Some(Media::Poll(poll)) = &msg.media
+        && poll.voted()
+        && !poll.closed
+        && msg.id > 0
+    {
+        items = items.push(item(
+            Icon::X,
+            tr("Retract Vote"),
+            Message::Ui(Ui::PollRetract(msg.chat_id, msg.id)),
             false,
         ));
     }
@@ -882,7 +894,11 @@ fn composer(app: &App) -> Element<'_, Message> {
     };
     container(
         row![
-            ib(Icon::Paperclip, p.text_muted, Message::Ui(Ui::Attach)),
+            ib(
+                Icon::Paperclip,
+                p.text_muted,
+                Message::Ui(Ui::ToggleAttachMenu)
+            ),
             text_input(tr("Write a message…"), &app.composer)
                 .id(COMPOSER_ID)
                 .on_input(|s| Message::Ui(Ui::ComposerChanged(s)))
@@ -925,21 +941,105 @@ pub fn media_viewer(app: &App) -> Option<Element<'_, Message>> {
             .into(),
         None => icon(Icon::Image, 64.0, p.text_muted),
     };
-    let close = button(icon(Icon::X, 26.0, Color::WHITE))
-        .padding(10)
-        .on_press(Message::Ui(Ui::CloseMedia))
-        .style(theme::icon_button(p, true));
-    Some(
-        mouse_area(
-            container(column![
-                container(close).align_right(Length::Fill).padding(10),
-                container(content).padding([10, 80]).center(Length::Fill),
-            ])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(theme::fill(Color::from_rgba(0.0, 0.0, 0.0, 0.88))),
+    let (chat, id) = key;
+    let tool = |i: Icon, label: &'static str, msg: Message| {
+        tooltip(
+            button(icon(i, 24.0, Color::WHITE))
+                .padding(10)
+                .on_press(msg)
+                .style(theme::icon_button(p, true)),
+            container(text(label).size(app.theme.metrics.font_s))
+                .padding([4, 8])
+                .style(theme::popup(p)),
+            tooltip::Position::Bottom,
         )
-        .on_press(Message::Ui(Ui::CloseMedia))
+    };
+    let tools = row![
+        tool(
+            Icon::Copy,
+            tr("Copy Image"),
+            Message::Ui(Ui::CopyImage(chat, id))
+        ),
+        tool(
+            Icon::Download,
+            tr("Save As…"),
+            Message::Ui(Ui::SaveMedia(chat, id))
+        ),
+        tool(Icon::X, tr("Close"), Message::Ui(Ui::CloseMedia)),
+    ]
+    .spacing(4);
+    // The toolbar and the photo take clicks of their own (a click on the
+    // photo must not close the viewer, a right-click opens the menu).
+    let photo = mouse_area(content)
+        .on_press(Message::Ui(Ui::ViewerMenu(false)))
+        .on_right_press(Message::Ui(Ui::ViewerMenu(true)));
+    let base = mouse_area(
+        container(column![
+            container(opaque(tools))
+                .align_right(Length::Fill)
+                .padding(10),
+            container(photo).padding([10, 80]).center(Length::Fill),
+        ])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(theme::fill(Color::from_rgba(0.0, 0.0, 0.0, 0.88))),
+    )
+    .on_press(Message::Ui(Ui::CloseMedia))
+    .on_right_press(Message::Ui(Ui::ViewerMenu(true)))
+    .on_move(|at| Message::Ui(Ui::ViewerCursor(at)));
+    let Some(at) = app.viewer_menu else {
+        return Some(base.into());
+    };
+    Some(
+        stack![
+            base,
+            responsive(move |size| {
+                // Open at the click, kept inside the viewer.
+                let (w, h) = (theme::VIEWER_MENU_WIDTH, theme::VIEWER_MENU_HEIGHT);
+                let x = at.x.min(size.width - w - 4.0).max(0.0);
+                let y = at.y.min(size.height - h - 4.0).max(0.0);
+                container(opaque(viewer_menu(app, chat, id)))
+                    .padding(Padding {
+                        top: y,
+                        left: x,
+                        right: 0.0,
+                        bottom: 0.0,
+                    })
+                    .into()
+            })
+        ]
         .into(),
     )
+}
+
+/// The viewer's right-click menu: copy or save the photo.
+fn viewer_menu<'a>(app: &App, chat: i64, id: i32) -> Element<'a, Message> {
+    let (p, m) = (app.theme.palette, app.theme.metrics);
+    let item = |i: Icon, label: &'static str, msg: Message| {
+        button(
+            row![icon(i, 17.0, p.text_secondary), text(label).size(m.font_m)]
+                .spacing(14)
+                .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([8, 12])
+        .on_press(msg)
+        .style(theme::menu_item(p, false))
+    };
+    container(column![
+        item(
+            Icon::Copy,
+            tr("Copy Image"),
+            Message::Ui(Ui::CopyImage(chat, id))
+        ),
+        item(
+            Icon::Download,
+            tr("Save As…"),
+            Message::Ui(Ui::SaveMedia(chat, id))
+        ),
+    ])
+    .width(theme::VIEWER_MENU_WIDTH)
+    .padding(theme::MENU_PADDING)
+    .style(theme::popup(p))
+    .into()
 }
