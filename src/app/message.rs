@@ -151,8 +151,34 @@ pub enum Ui {
     AskDeleteSelected,
     CopySelected,
     ScrollToBottom,
+    /// The paperclip: open / close its menu.
+    ToggleAttachMenu,
+    /// "Photo or video": the file dialog filtered to pictures and videos.
+    AttachMedia,
+    /// "Poll": open the "New poll" dialog.
+    NewPoll,
+    PollQuestion(String),
+    PollAnswer(usize, String),
+    PollRemoveAnswer(usize),
+    PollAnonymous(bool),
+    PollMultiple(bool),
+    PollQuiz(bool),
+    /// Quiz: answer `i` is the right one.
+    PollCorrect(usize),
+    PollCancel,
+    PollCreate,
+    /// A click on answer `i` of a poll: votes (single choice) or ticks it.
+    PollPick(ChatId, MessageId, usize),
+    /// "Vote" on a multiple-answer poll.
+    PollSubmit(ChatId, MessageId),
+    PollRetract(ChatId, MessageId),
     OpenMedia(ChatId, MessageId),
+    /// A click on the viewer's backdrop: closes its menu, else the viewer.
     CloseMedia,
+    /// The pointer moved over the photo viewer (viewer coordinates).
+    ViewerCursor(iced::Point),
+    /// Right-click in the viewer (`true`) / a menu entry was used (`false`).
+    ViewerMenu(bool),
     LogOut,
     ToggleMainMenu,
     // background mode
@@ -245,6 +271,12 @@ pub enum Done {
         chat: ChatId,
         temp: MessageId,
         result: Result<ChatMessage, Error>,
+    },
+    /// Our vote went through; `results` when Telegram sent them along.
+    Voted {
+        chat: ChatId,
+        id: MessageId,
+        results: Option<crate::model::PollResults>,
     },
     /// An optimistic edit/delete failed: restore `old`.
     Rollback {

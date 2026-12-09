@@ -85,6 +85,31 @@ const FILLER: &[&str] = &[
     "After lunch is fine",
 ];
 
+/// The group's poll: not voted yet, with other people's votes.
+fn mock_poll() -> crate::model::Poll {
+    let answers = [("Tuesday", 3), ("Thursday", 5), ("Saturday morning", 1)];
+    crate::model::Poll {
+        id: 7_001,
+        question: "Which day for the next meetup?".into(),
+        answers: answers
+            .iter()
+            .enumerate()
+            .map(|(i, (text, votes))| crate::model::PollAnswer {
+                text: (*text).into(),
+                option: crate::net::types::poll_option(i),
+                voters: Some(*votes),
+                chosen: false,
+                correct: false,
+            })
+            .collect(),
+        closed: false,
+        quiz: false,
+        multiple: false,
+        public_voters: false,
+        total_voters: Some(9),
+    }
+}
+
 /// Alice: a long private history (for infinite scroll) ending in a scripted
 /// conversation with a photo, a file, a reply, an edit and reactions.
 fn alice_history() -> Vec<Message> {
@@ -264,9 +289,14 @@ fn chats_and_history() -> (Vec<Chat>, BTreeMap<ChatId, Vec<Message>>) {
                 MOCK_NOW - 3 * HOUR,
                 "I can do a short one on iced 0.14",
             ),
+            {
+                let mut m = group_msg(RUST_GROUP, 4, leo, MOCK_NOW - 2 * HOUR, "");
+                m.media = Some(Media::Poll(Box::new(mock_poll())));
+                m
+            },
             group_msg(
                 RUST_GROUP,
-                4,
+                5,
                 ana,
                 MOCK_NOW - 25 * MIN,
                 "Leo: has anyone tried the new borrow checker?",
@@ -922,6 +952,80 @@ impl TelegramApi for FakeTelegram {
             reactions,
         });
         Ok(())
+    }
+
+    async fn send_poll(&self, chat: ChatId, poll: crate::net::NewPoll) -> Result<Message> {
+        self.call("send_poll").await?;
+        self.require_auth()?;
+        let mut m = msg(chat, 0, true, chrono::Utc::now().timestamp(), "");
+        m.media = Some(Media::Poll(Box::new(crate::model::Poll {
+            id: chrono::Utc::now().timestamp_micros(),
+            question: poll.question,
+            answers: poll
+                .answers
+                .iter()
+                .enumerate()
+                .map(|(i, a)| crate::model::PollAnswer {
+                    text: a.clone(),
+                    option: crate::net::types::poll_option(i),
+                    voters: Some(0),
+                    chosen: false,
+                    correct: false,
+                })
+                .collect(),
+            closed: false,
+            quiz: poll.correct.is_some(),
+            multiple: poll.multiple,
+            public_voters: poll.public_voters,
+            total_voters: Some(0),
+        })));
+        self.append_outgoing(m)
+    }
+
+    async fn vote(
+        &self,
+        chat: ChatId,
+        id: MessageId,
+        options: Vec<Vec<u8>>,
+    ) -> Result<Option<crate::model::PollResults>> {
+        self.call("vote").await?;
+        let mut s = self.st()?;
+        let m = s
+            .history
+            .get_mut(&chat)
+            .and_then(|h| h.iter_mut().find(|m| m.id == id))
+            .ok_or_else(|| Error::Protocol("MESSAGE_ID_INVALID".into()))?;
+        let Some(Media::Poll(p)) = &mut m.media else {
+            return Err(Error::Protocol("MESSAGE_POLL_CLOSED".into()));
+        };
+        let had_vote = p.voted();
+        for a in &mut p.answers {
+            let was = a.chosen;
+            a.chosen = options.contains(&a.option);
+            let v = a.voters.unwrap_or(0);
+            a.voters = Some(match (was, a.chosen) {
+                (false, true) => v + 1,
+                (true, false) => v.saturating_sub(1),
+                _ => v,
+            });
+            // The mock's quizzes: the first answer is right.
+            a.correct = p.quiz && a.option == crate::net::types::poll_option(0);
+        }
+        let total = p.total_voters.unwrap_or(0);
+        p.total_voters = Some(match (had_vote, options.is_empty()) {
+            (false, false) => total + 1,
+            (true, true) => total.saturating_sub(1),
+            _ => total,
+        });
+        Ok(Some(crate::model::PollResults {
+            min: false,
+            total_voters: p.total_voters,
+            answers: p
+                .answers
+                .iter()
+                .map(|a| (a.option.clone(), a.voters, a.chosen, a.correct))
+                .collect(),
+        }))
     }
 
     async fn mark_read(&self, chat: ChatId) -> Result<()> {

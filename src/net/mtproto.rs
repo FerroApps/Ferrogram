@@ -660,6 +660,46 @@ impl TelegramApi for Grammers {
             .map_err(map_err)
     }
 
+    async fn send_poll(&self, chat: ChatId, poll: super::NewPoll) -> Result<Message> {
+        let api = &self.0;
+        let peer = api.peer_ref(chat).await?;
+        let media = types::input_poll(
+            &poll.question,
+            &poll.answers,
+            poll.public_voters,
+            poll.multiple,
+            poll.correct,
+        );
+        let sent = api
+            .client
+            .send_message(peer, InputMessage::new().media(media))
+            .await
+            .map_err(map_err)?;
+        api.convert(&sent)
+            .ok_or_else(|| Error::Protocol("empty sent message".into()))
+    }
+
+    async fn vote(
+        &self,
+        chat: ChatId,
+        id: MessageId,
+        options: Vec<Vec<u8>>,
+    ) -> Result<Option<crate::model::PollResults>> {
+        use grammers_client::tl;
+        let api = &self.0;
+        let peer = api.peer_ref(chat).await?;
+        let updates = api
+            .client
+            .invoke(&tl::functions::messages::SendVote {
+                peer: peer.into(),
+                msg_id: id,
+                options,
+            })
+            .await
+            .map_err(map_err)?;
+        Ok(types::poll_results_in(&updates))
+    }
+
     async fn mark_read(&self, chat: ChatId) -> Result<()> {
         let api = &self.0;
         let peer = api.peer_ref(chat).await?;

@@ -9,8 +9,8 @@ use grammers_client::tl;
 use super::Event;
 use crate::model::{
     CHANNEL_OFFSET, ChatId, Draft, Folder, Media, Member, Message, NotifyScope, NotifySettings,
-    NotifyTarget, PeerInfo, Presence, Reaction, SendState, SharedBody, SharedItem, SharedKind,
-    SharedPage, TypingAction,
+    NotifyTarget, PeerInfo, Poll, PollAnswer, PollResults, Presence, Reaction, SendState,
+    SharedBody, SharedItem, SharedKind, SharedPage, TypingAction,
 };
 
 /// `tl::Peer` → Bot-API style chat id.
@@ -144,9 +144,7 @@ pub fn media_from_tl(media: &tl::enums::MessageMedia) -> Option<Media> {
         M::Contact(_) => Some(Media::Other {
             label: tr("Contact").into(),
         }),
-        M::Poll(_) => Some(Media::Other {
-            label: tr("Poll").into(),
-        }),
+        M::Poll(p) => Some(Media::Poll(Box::new(poll_from_tl(&p.poll, &p.results)))),
         M::Dice(d) => Some(Media::Other {
             label: format!("{} {}", d.emoticon, d.value),
         }),
@@ -157,6 +155,135 @@ pub fn media_from_tl(media: &tl::enums::MessageMedia) -> Option<Media> {
             label: tr("Unsupported media").into(),
         }),
     }
+}
+
+fn text_with_entities(t: &tl::enums::TextWithEntities) -> String {
+    let tl::enums::TextWithEntities::Entities(t) = t;
+    t.text.clone()
+}
+
+/// A poll and its results as Telegram sent them.
+pub fn poll_from_tl(poll: &tl::enums::Poll, results: &tl::enums::PollResults) -> Poll {
+    let tl::enums::Poll::Poll(p) = poll;
+    let mut out = Poll {
+        id: p.id,
+        question: text_with_entities(&p.question),
+        answers: p
+            .answers
+            .iter()
+            .filter_map(|a| match a {
+                tl::enums::PollAnswer::Answer(a) => Some(PollAnswer {
+                    text: text_with_entities(&a.text),
+                    option: a.option.clone(),
+                    voters: None,
+                    chosen: false,
+                    correct: false,
+                }),
+                // Only sent by us when creating a poll.
+                tl::enums::PollAnswer::InputPollAnswer(_) => None,
+            })
+            .collect(),
+        closed: p.closed,
+        quiz: p.quiz,
+        multiple: p.multiple_choice,
+        public_voters: p.public_voters,
+        total_voters: None,
+    };
+    out.apply(None, &poll_results_from_tl(results));
+    out
+}
+
+pub fn poll_results_from_tl(results: &tl::enums::PollResults) -> PollResults {
+    let tl::enums::PollResults::Results(r) = results;
+    PollResults {
+        min: r.min,
+        total_voters: r.total_voters.and_then(|n| u32::try_from(n).ok()),
+        answers: r
+            .results
+            .iter()
+            .flatten()
+            .map(|v| {
+                let tl::enums::PollAnswerVoters::Voters(v) = v;
+                (
+                    v.option.clone(),
+                    v.voters.and_then(|n| u32::try_from(n).ok()),
+                    v.chosen,
+                    v.correct,
+                )
+            })
+            .collect(),
+    }
+}
+
+/// The poll to send: `question`, 2-10 `answers` (option ids "0", "1", …);
+/// a quiz has exactly one right answer (`correct`).
+pub fn input_poll(
+    question: &str,
+    answers: &[String],
+    public_voters: bool,
+    multiple: bool,
+    correct: Option<usize>,
+) -> tl::enums::InputMedia {
+    let text = |s: &str| {
+        tl::enums::TextWithEntities::Entities(tl::types::TextWithEntities {
+            text: s.to_owned(),
+            entities: Vec::new(),
+        })
+    };
+    let poll = tl::types::Poll {
+        id: 0,
+        closed: false,
+        public_voters,
+        multiple_choice: multiple && correct.is_none(),
+        quiz: correct.is_some(),
+        open_answers: false,
+        revoting_disabled: false,
+        shuffle_answers: false,
+        hide_results_until_close: false,
+        creator: false,
+        subscribers_only: false,
+        question: text(question),
+        answers: answers
+            .iter()
+            .map(|a| {
+                // The server numbers the answers of a new poll itself.
+                tl::enums::PollAnswer::InputPollAnswer(tl::types::InputPollAnswer {
+                    text: text(a),
+                    media: None,
+                })
+            })
+            .collect(),
+        close_period: None,
+        close_date: None,
+        countries_iso2: None,
+        hash: 0,
+    };
+    tl::enums::InputMedia::Poll(Box::new(tl::types::InputMediaPoll {
+        poll: tl::enums::Poll::Poll(poll),
+        correct_answers: correct.and_then(|i| i32::try_from(i).ok()).map(|i| vec![i]),
+        attached_media: None,
+        solution: None,
+        solution_entities: None,
+        solution_media: None,
+    }))
+}
+
+/// The option id we give answer `i` of a poll we create.
+pub fn poll_option(i: usize) -> Vec<u8> {
+    i.to_string().into_bytes()
+}
+
+/// The poll results carried by a vote's `Updates` answer.
+pub fn poll_results_in(updates: &tl::enums::Updates) -> Option<PollResults> {
+    let list: &[tl::enums::Update] = match updates {
+        tl::enums::Updates::Updates(u) => &u.updates,
+        tl::enums::Updates::Combined(u) => &u.updates,
+        _ => return None,
+    };
+    list.iter().find_map(|u| match u {
+        tl::enums::Update::MessagePoll(p) => Some(poll_results_from_tl(&p.results)),
+        _ => None,
+    })
 }
 
 fn document_media(doc: &tl::types::Document, voice: bool, round: bool) -> Media {
@@ -315,6 +442,14 @@ pub fn event_from_update(update: &tl::enums::Update) -> Option<Event> {
 pub fn event_from_update_as(update: &tl::enums::Update, self_id: i64) -> Option<Event> {
     use tl::enums::Update as U;
     match update {
+        U::MessagePoll(u) => Some(Event::PollUpdated {
+            poll_id: u.poll_id,
+            poll: u
+                .poll
+                .as_ref()
+                .map(|p| Box::new(poll_from_tl(p, &u.results))),
+            results: poll_results_from_tl(&u.results),
+        }),
         U::PhoneCall(u) => Some(Event::PhoneCall(phone_call_from_tl(&u.phone_call))),
         U::PhoneCallSignalingData(u) => Some(Event::CallSignaling {
             call_id: u.phone_call_id,

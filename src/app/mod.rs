@@ -9,6 +9,8 @@ pub mod folders;
 pub mod info;
 pub mod message;
 pub mod phone;
+pub mod poll;
+mod poll_actions;
 pub mod screenshot;
 pub mod state;
 mod updates;
@@ -54,6 +56,7 @@ pub const COMPOSER_ID: &str = "composer";
 pub const AUTH_INPUT_ID: &str = "auth-input";
 pub const CHAT_SEARCH_ID: &str = "chat-search";
 pub const FOLDER_TITLE_ID: &str = "folder-title";
+pub const POLL_QUESTION_ID: &str = "poll-question";
 /// Image cache budget (architecture §3).
 pub const IMAGE_BUDGET: usize = 48 * 1024 * 1024;
 /// Photos fetched per open conversation (newest first).
@@ -196,6 +199,16 @@ pub struct App {
     pub typing: TypingTracker,
     pub typing_throttle: TypingThrottle,
     pub viewer: Option<(ChatId, MessageId)>,
+    /// The photo viewer's right-click menu, at this point of the viewer.
+    pub viewer_menu: Option<iced::Point>,
+    /// The paperclip's menu (photo or video, file, poll) is open.
+    pub attach_menu: bool,
+    /// The "New poll" dialog.
+    pub poll_draft: Option<poll::PollDraft>,
+    /// Answers ticked on multiple-answer polls before "Vote".
+    pub poll_picks: poll::Picks,
+    /// Last pointer position over the viewer (where a right-click opens the menu).
+    pub viewer_cursor: iced::Point,
     pub toast: Option<String>,
     pub main_menu: bool,
     pub now: i64,
@@ -363,6 +376,11 @@ impl App {
             typing: TypingTracker::default(),
             typing_throttle: TypingThrottle::default(),
             viewer: None,
+            viewer_menu: None,
+            attach_menu: false,
+            poll_draft: None,
+            poll_picks: poll::Picks::default(),
+            viewer_cursor: iced::Point::ORIGIN,
             toast: None,
             main_menu: false,
             now: if config.mock {
@@ -1512,6 +1530,21 @@ impl App {
             | Ui::CallPickDevice(..)
             | Ui::CallTick
             | Ui::CallEngine(_) => self.on_call_ui(ui),
+            Ui::ToggleAttachMenu
+            | Ui::AttachMedia
+            | Ui::NewPoll
+            | Ui::PollQuestion(_)
+            | Ui::PollAnswer(..)
+            | Ui::PollRemoveAnswer(_)
+            | Ui::PollAnonymous(_)
+            | Ui::PollMultiple(_)
+            | Ui::PollQuiz(_)
+            | Ui::PollCorrect(_)
+            | Ui::PollCancel
+            | Ui::PollCreate
+            | Ui::PollPick(..)
+            | Ui::PollSubmit(..)
+            | Ui::PollRetract(..) => self.poll_ui(ui),
             Ui::SetupApiId(s) => {
                 if let Some(f) = &mut self.setup {
                     f.api_id = s.chars().filter(char::is_ascii_digit).take(12).collect();
@@ -1725,16 +1758,19 @@ impl App {
                 }
                 self.send()
             }
-            Ui::Attach => Task::perform(
-                async {
-                    rfd::AsyncFileDialog::new()
-                        .set_title(tr("Send file"))
-                        .pick_file()
-                        .await
-                        .map(|f| f.path().to_path_buf())
-                },
-                |p| Message::Ui(Ui::FilePicked(p)),
-            ),
+            Ui::Attach => {
+                self.attach_menu = false;
+                Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title(tr("Send file"))
+                            .pick_file()
+                            .await
+                            .map(|f| f.path().to_path_buf())
+                    },
+                    |p| Message::Ui(Ui::FilePicked(p)),
+                )
+            }
             Ui::FilePicked(Some(path)) | Ui::FileDropped(path) => {
                 if self.selected.is_none() || !self.auth.is_signed_in() {
                     return self.toast(tr("Open a chat first to send a file.").into());
@@ -2140,6 +2176,7 @@ impl App {
             }
             Ui::SaveMedia(chat, id) => {
                 self.menu_for = None;
+                self.viewer_menu = None;
                 let suggested = self
                     .conversation
                     .as_ref()
@@ -2213,11 +2250,23 @@ impl App {
             }
             Ui::OpenMedia(chat, id) => {
                 self.viewer = Some((chat, id));
+                self.viewer_menu = None;
                 // From the info panel the photo may not be loaded yet.
                 self.ensure_photo((chat, id))
             }
             Ui::CloseMedia => {
-                self.viewer = None;
+                // A click outside the open menu only closes the menu.
+                if self.viewer_menu.take().is_none() {
+                    self.viewer = None;
+                }
+                Task::none()
+            }
+            Ui::ViewerCursor(at) => {
+                self.viewer_cursor = at;
+                Task::none()
+            }
+            Ui::ViewerMenu(open) => {
+                self.viewer_menu = (open && self.viewer.is_some()).then_some(self.viewer_cursor);
                 Task::none()
             }
             Ui::ToggleMainMenu => {
@@ -2334,13 +2383,16 @@ impl App {
                     }
                     return Task::none();
                 }
-                let closed = self.confirm.take().is_some()
+                let closed = self.poll_draft.take().is_some()
+                    || std::mem::take(&mut self.attach_menu)
+                    || self.confirm.take().is_some()
                     || self.header_menu.take().is_some()
                     || std::mem::take(&mut self.folders.manager_open)
                     || self.folders.chat_menu.take().is_some()
                     || self.folders.tab_menu.take().is_some()
                     || std::mem::take(&mut self.settings_open)
                     || std::mem::take(&mut self.main_menu)
+                    || self.viewer_menu.take().is_some()
                     || self.viewer.take().is_some()
                     || self.menu_for.take().is_some()
                     || self.drop_pending()
@@ -2520,6 +2572,7 @@ impl App {
     /// (with the usual caps) and put on the system clipboard.
     fn copy_image(&mut self, chat: ChatId, id: MessageId) -> Task<Message> {
         self.menu_for = None;
+        self.viewer_menu = None;
         let cached = match self.photos.peek(&(chat, id)) {
             Some(image::Handle::Bytes(_, b)) => Some(b.to_vec()),
             _ => None,
@@ -2672,6 +2725,13 @@ impl App {
                 return self.persist_folders();
             }
             Event::FoldersStale => return self.fetch_folders(),
+            Event::PollUpdated {
+                poll_id,
+                poll,
+                results,
+            } => {
+                tasks.push(self.on_poll_update(*poll_id, poll.as_deref(), results));
+            }
             Event::NewMessage(m) => {
                 self.typing.message_from(m.chat_id, m.sender_id);
                 self.remember_names(std::iter::once(m));
@@ -3122,6 +3182,7 @@ impl App {
                     Err(e) => self.on_error(e),
                 }
             }
+            Done::Voted { chat, id, results } => self.on_voted(chat, id, results),
             Done::Rollback { old, error } => {
                 if let Some(conv) = self
                     .conversation

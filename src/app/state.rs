@@ -241,6 +241,7 @@ impl ChatList {
                 }
             },
             Event::Reactions { .. }
+            | Event::PollUpdated { .. }
             | Event::Typing { .. }
             | Event::Connection(_)
             | Event::FolderChanged { .. }
@@ -544,6 +545,14 @@ impl Conversation {
 
     pub fn messages(&self) -> &[Message] {
         &self.messages
+    }
+
+    pub fn get_mut(&mut self, id: MessageId) -> Option<&mut Message> {
+        self.messages.iter_mut().find(|m| m.id == id)
+    }
+
+    pub fn messages_mut(&mut self) -> &mut [Message] {
+        &mut self.messages
     }
 
     pub fn get(&self, id: MessageId) -> Option<&Message> {

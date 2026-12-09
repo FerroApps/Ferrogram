@@ -104,7 +104,37 @@ pub enum Event {
         call_id: i64,
         data: Vec<u8>,
     },
+    /// A poll's results (and maybe the poll itself) changed
+    /// (`updateMessagePoll`). `poll_id` finds it in any chat.
+    PollUpdated {
+        poll_id: i64,
+        poll: Option<Box<crate::model::Poll>>,
+        results: crate::model::PollResults,
+    },
     SessionRevoked,
+}
+
+/// A poll the user composed (the "New poll" dialog).
+#[derive(Clone, PartialEq)]
+pub struct NewPoll {
+    pub question: String,
+    pub answers: Vec<String>,
+    /// Voters are visible (not in channels).
+    pub public_voters: bool,
+    pub multiple: bool,
+    /// Quiz mode: the index of the right answer.
+    pub correct: Option<usize>,
+}
+
+impl fmt::Debug for NewPoll {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewPoll")
+            .field("answers", &self.answers.len())
+            .field("public_voters", &self.public_voters)
+            .field("multiple", &self.multiple)
+            .field("quiz", &self.correct.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 /// How to send a local file. Chosen by [`crate::upload::classify`] from the
@@ -192,6 +222,16 @@ pub trait TelegramApi: Send + Sync {
     /// `None` removes our reaction.
     async fn react(&self, chat: ChatId, id: MessageId, emoji: Option<String>) -> Result<()>;
     async fn mark_read(&self, chat: ChatId) -> Result<()>;
+    /// Send a poll (`answers`: 2-10; `correct` makes it a quiz).
+    async fn send_poll(&self, chat: ChatId, poll: NewPoll) -> Result<Message>;
+    /// Vote for `options` (empty = retract the vote). Returns the fresh
+    /// results when Telegram sent them along.
+    async fn vote(
+        &self,
+        chat: ChatId,
+        id: MessageId,
+        options: Vec<Vec<u8>>,
+    ) -> Result<Option<crate::model::PollResults>>;
     /// In-chat search (`messages.search` with the peer), newest first, older
     /// than `offset_id` (0 = from the newest). `from` limits it to one
     /// sender; the query may then be empty.

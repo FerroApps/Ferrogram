@@ -762,10 +762,138 @@ pub enum Media {
     Sticker {
         emoji: String,
     },
-    /// Anything we render as a labelled placeholder (poll, geo, voice, …).
+    /// Anything we render as a labelled placeholder (geo, voice, …).
     Other {
         label: String,
     },
+    Poll(Box<Poll>),
+}
+
+/// A poll or quiz with its results as we last saw them.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Poll {
+    pub id: i64,
+    pub question: String,
+    pub answers: Vec<PollAnswer>,
+    #[serde(default)]
+    pub closed: bool,
+    #[serde(default)]
+    pub quiz: bool,
+    #[serde(default)]
+    pub multiple: bool,
+    /// Voters are visible (non-anonymous poll).
+    #[serde(default)]
+    pub public_voters: bool,
+    /// `None` until Telegram sent results.
+    #[serde(default)]
+    pub total_voters: Option<u32>,
+}
+
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PollAnswer {
+    pub text: String,
+    /// Telegram's opaque option id (what a vote sends).
+    pub option: Vec<u8>,
+    #[serde(default)]
+    pub voters: Option<u32>,
+    /// We voted for it.
+    #[serde(default)]
+    pub chosen: bool,
+    /// The right answer of a quiz (known once we answered or it closed).
+    #[serde(default)]
+    pub correct: bool,
+}
+
+/// Fresh results of a poll (`updateMessagePoll`, a vote's answer).
+#[derive(Clone, PartialEq, Default)]
+pub struct PollResults {
+    /// `min` results: `chosen` is not ours to trust, keep what we have.
+    pub min: bool,
+    pub total_voters: Option<u32>,
+    /// (option id, voters, chosen, correct)
+    pub answers: Vec<(Vec<u8>, Option<u32>, bool, bool)>,
+}
+
+impl Poll {
+    /// We already voted (results are shown instead of choices).
+    pub fn voted(&self) -> bool {
+        self.answers.iter().any(|a| a.chosen)
+    }
+
+    /// Results are shown: after our vote or once the poll closed.
+    pub fn shows_results(&self) -> bool {
+        self.closed || self.voted()
+    }
+
+    /// Share of the votes of answer `i`, 0..=100 (rounded).
+    pub fn percent(&self, i: usize) -> u32 {
+        let total = self.total_voters.unwrap_or(0);
+        let votes = self.answers.get(i).and_then(|a| a.voters).unwrap_or(0);
+        if total == 0 {
+            return 0;
+        }
+        ((u64::from(votes) * 100 + u64::from(total) / 2) / u64::from(total)) as u32
+    }
+
+    /// Apply fresh results (and, when the update carries it, the poll
+    /// itself: closing, edits).
+    pub fn apply(&mut self, poll: Option<Poll>, results: &PollResults) {
+        if let Some(mut p) = poll {
+            // A bare poll has no results: keep ours until the results below.
+            for a in &mut p.answers {
+                if let Some(old) = self.answers.iter().find(|o| o.option == a.option) {
+                    a.voters = old.voters;
+                    a.chosen = old.chosen;
+                    a.correct = old.correct;
+                }
+            }
+            p.total_voters = p.total_voters.or(self.total_voters);
+            *self = p;
+        }
+        if results.total_voters.is_some() {
+            self.total_voters = results.total_voters;
+        }
+        for (option, voters, chosen, correct) in &results.answers {
+            if let Some(a) = self.answers.iter_mut().find(|a| &a.option == option) {
+                a.voters = *voters;
+                a.correct |= *correct;
+                if !results.min {
+                    a.chosen = *chosen;
+                }
+            }
+        }
+    }
+}
+
+impl fmt::Debug for Poll {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Poll")
+            .field("id", &self.id)
+            .field("answers", &self.answers.len())
+            .field("closed", &self.closed)
+            .field("quiz", &self.quiz)
+            .field("multiple", &self.multiple)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for PollAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PollAnswer")
+            .field("voters", &self.voters)
+            .field("chosen", &self.chosen)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for PollResults {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PollResults")
+            .field("min", &self.min)
+            .field("total_voters", &self.total_voters)
+            .field("answers", &self.answers.len())
+            .finish()
+    }
 }
 
 impl Media {
@@ -778,6 +906,10 @@ impl Media {
                 crate::i18n::trf(crate::i18n::tr("{emoji} Sticker"), &[("emoji", emoji)])
             }
             Self::Other { label } => crate::i18n::tr_text(label),
+            Self::Poll(p) => crate::i18n::trf(
+                crate::i18n::tr("📊 {question}"),
+                &[("question", &p.question)],
+            ),
         }
     }
 }
