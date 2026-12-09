@@ -400,6 +400,49 @@ pub const REACTION_SLOT: f32 = 34.0;
 pub const REACTION_EMOJI: f32 = 20.0;
 pub const REACTION_SPACING: f32 = 2.0;
 
+/// The photo viewer's right-click menu (two entries), for placing it.
+pub const VIEWER_MENU_WIDTH: f32 = 200.0;
+pub const VIEWER_MENU_HEIGHT: f32 = 80.0;
+/// Width of the paperclip's menu (Photo or video / File / Poll).
+pub const ATTACH_MENU_WIDTH: f32 = 200.0;
+/// Width of a poll inside its bubble.
+pub const POLL_WIDTH: f32 = 300.0;
+/// Column that holds "42%" in front of each answer of a finished poll.
+pub const POLL_PERCENT_WIDTH: f32 = 40.0;
+/// Side of the round / square tick box in front of each answer.
+pub const POLL_MARK: f32 = 20.0;
+/// Height of a result bar.
+pub const POLL_BAR: f32 = 4.0;
+/// The "New poll" dialog.
+pub const POLL_DIALOG_WIDTH: f32 = 420.0;
+pub const POLL_DIALOG_MAX_HEIGHT: f32 = 620.0;
+/// The "remove answer" cross in the dialog and the room around it.
+pub const POLL_REMOVE_ICON: f32 = 16.0;
+pub const POLL_REMOVE_PADDING: f32 = 5.0;
+
+/// Largest photo in a bubble, and the shortest side it is grown to.
+pub const PHOTO_MAX_WIDTH: f32 = 360.0;
+pub const PHOTO_MAX_HEIGHT: f32 = 420.0;
+pub const PHOTO_MIN_SIDE: f32 = 100.0;
+
+/// The box a `width` x `height` photo is drawn in: its own aspect ratio,
+/// as large as fits `PHOTO_MAX_WIDTH` x `PHOTO_MAX_HEIGHT`, never a side
+/// under `PHOTO_MIN_SIDE` (a panorama gets a taller box and is letterboxed
+/// by `ContentFit::Contain`). tiny-skia does not clip images, so the photo
+/// must never be scaled past this box (no `ContentFit::Cover`): it would
+/// spill out of its bubble over the messages and menus around it.
+pub fn photo_box(width: u32, height: u32) -> (f32, f32) {
+    if width == 0 || height == 0 {
+        return (PHOTO_MAX_WIDTH, PHOTO_MAX_WIDTH * 2.0 / 3.0);
+    }
+    let (w, h) = (width as f32, height as f32);
+    let scale = (PHOTO_MAX_WIDTH / w).min(PHOTO_MAX_HEIGHT / h);
+    (
+        (w * scale).round().max(PHOTO_MIN_SIDE),
+        (h * scale).round().max(PHOTO_MIN_SIDE),
+    )
+}
+
 /// Width of a strip of `n` quick-reaction slots.
 pub fn reaction_strip_width(n: usize) -> f32 {
     let n = n as f32;
@@ -755,5 +798,37 @@ mod tests {
         // A slot must hold the emoji glyph (Noto Color Emoji advances ~1.25 em).
         const { assert!(REACTION_SLOT >= REACTION_EMOJI * 1.25 + 4.0) };
         assert_eq!(message_menu_width(1), MESSAGE_MENU_MIN_WIDTH);
+    }
+
+    #[test]
+    fn photo_box_keeps_the_aspect_ratio_inside_the_limits() {
+        // A phone screenshot (tall) is bounded by the height.
+        let (w, h) = photo_box(1080, 2400);
+        assert_eq!(h, PHOTO_MAX_HEIGHT);
+        assert!((w / h - 1080.0 / 2400.0).abs() < 0.01);
+        // A landscape photo is bounded by the width.
+        let (w, h) = photo_box(4000, 3000);
+        assert_eq!((w, h), (PHOTO_MAX_WIDTH, 270.0));
+        // Small photos grow to the box; panoramas keep a usable height.
+        assert_eq!(photo_box(90, 90), (PHOTO_MAX_WIDTH, PHOTO_MAX_WIDTH));
+        assert_eq!(photo_box(5000, 500).1, PHOTO_MIN_SIDE);
+        // Unknown size: a 3:2 placeholder.
+        assert_eq!(photo_box(0, 0), (PHOTO_MAX_WIDTH, 240.0));
+        for (w, h) in [(1, 10_000), (10_000, 1), (640, 480), (480, 640)] {
+            let (bw, bh) = photo_box(w, h);
+            assert!(bw <= PHOTO_MAX_WIDTH && bh <= PHOTO_MAX_HEIGHT, "{w}x{h}");
+        }
+    }
+
+    /// tiny-skia does not clip images: `ContentFit::Cover` (or anything that
+    /// scales a picture past its widget) paints outside the bubble, over the
+    /// messages and the context menu below it.
+    #[test]
+    fn no_image_is_drawn_with_cover() {
+        let chat = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/chat.rs"),
+        )
+        .unwrap();
+        assert!(!chat.contains(concat!("ContentFit::", "Cover")));
     }
 }

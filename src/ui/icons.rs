@@ -67,6 +67,7 @@ icons! {
     PhoneOff => "phone-off.svg",
     Speaker => "volume-2.svg",
     ChevronDown => "chevron-down.svg",
+    Poll => "chart-no-axes-column.svg",
 }
 
 /// Handles are built once per icon and cloned (an `Arc` bump) by `view()`.
