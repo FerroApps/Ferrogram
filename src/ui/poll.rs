@@ -8,6 +8,7 @@ use iced::widget::{
 use iced::{Alignment, Color, Element, Length, Padding};
 
 use super::icons::Icon;
+use super::motion::{self, Origin};
 use super::theme::{self, FONT_SEMIBOLD};
 use super::widgets::{emoji_text, emoji_title, icon, modal};
 use crate::app::poll::{MAX_ANSWERS, PollDraft};
@@ -191,7 +192,7 @@ pub fn attach_menu(app: &App) -> Option<Element<'_, Message>> {
     // A transparent layer over the chat closes the menu on an outside click.
     Some(opaque(
         mouse_area(
-            container(opaque(card))
+            container(opaque(motion::popup(card, Origin::BOTTOM_LEFT, p)))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_bottom(Length::Fill)
@@ -299,7 +300,7 @@ pub fn dialog(app: &App) -> Option<Element<'_, Message>> {
     .width(theme::POLL_DIALOG_WIDTH)
     .max_height(theme::POLL_DIALOG_MAX_HEIGHT)
     .style(theme::popup(p));
-    Some(modal(card, Message::Ui(Ui::PollCancel)))
+    Some(modal(card, p.bg_elevated, Message::Ui(Ui::PollCancel)))
 }
 
 fn answer_row<'a>(app: &App, d: &PollDraft, i: usize, a: &str) -> Element<'a, Message> {

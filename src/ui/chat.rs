@@ -8,6 +8,7 @@ use iced::{Alignment, Color, ContentFit, Element, Length, Padding};
 
 use super::format;
 use super::icons::{Icon, tail_handle};
+use super::motion::{self, Origin};
 use super::theme::{self, FONT_SEMIBOLD, NAME_COLORS};
 use super::widgets::{
     EMOJI_FONT, avatar_photo, emoji_plain, emoji_selectable, emoji_text, emoji_title, icon,
@@ -43,7 +44,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let mut col = Column::new().width(Length::Fill).push(header(app, chat));
 
-    let history = history(app, chat, conv.messages(), conv.loading_older);
+    // A chat that was just opened fades in over the chat background.
+    let history = motion::fade(
+        history(app, chat, conv.messages(), conv.loading_older),
+        p.bg_panel,
+        chat_id as u64,
+    );
     let mut layers = stack![history].width(Length::Fill).height(Length::Fill);
     if !app.at_bottom || conv.detached {
         layers = layers.push(
@@ -772,6 +778,12 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> 
         .width(theme::message_menu_width(QUICK_REACTIONS.len()))
         .padding(theme::MENU_PADDING)
         .style(theme::popup(p));
+    let origin = if msg.outgoing {
+        Origin::TOP_RIGHT
+    } else {
+        Origin::TOP_LEFT
+    };
+    let card = motion::popup(card, origin, p);
     let r = if msg.outgoing {
         row![
             Space::new().width(Length::Fill),
@@ -803,11 +815,15 @@ fn emoji_panel(app: &App) -> Element<'_, Message> {
         }
         grid = grid.push(r);
     }
-    container(opaque(container(grid).padding(8).style(theme::popup(p))))
-        .align_right(Length::Fill)
-        .align_bottom(Length::Fill)
-        .padding(10)
-        .into()
+    container(opaque(motion::popup(
+        container(grid).padding(8).style(theme::popup(p)),
+        Origin::BOTTOM_RIGHT,
+        p,
+    )))
+    .align_right(Length::Fill)
+    .align_bottom(Length::Fill)
+    .padding(10)
+    .into()
 }
 
 fn compose_bar(app: &App) -> Element<'_, Message> {
@@ -1022,17 +1038,20 @@ pub fn media_viewer(app: &App) -> Option<Element<'_, Message>> {
     let photo = mouse_area(content)
         .on_press(Message::Ui(Ui::ViewerMenu(false)))
         .on_right_press(Message::Ui(Ui::ViewerMenu(true)));
-    let base = mouse_area(
+    let base = mouse_area(motion::scrim(
         container(column![
             container(opaque(tools))
                 .align_right(Length::Fill)
                 .padding(10),
-            container(photo).padding([10, 80]).center(Length::Fill),
+            // The photo grows in while the backdrop fades in.
+            container(motion::pop(photo, Origin::CENTER, Color::TRANSPARENT, 0.0))
+                .padding([10, 80])
+                .center(Length::Fill),
         ])
         .width(Length::Fill)
-        .height(Length::Fill)
-        .style(theme::fill(Color::from_rgba(0.0, 0.0, 0.0, 0.88))),
-    )
+        .height(Length::Fill),
+        theme::VIEWER_SCRIM,
+    ))
     .on_press(Message::Ui(Ui::CloseMedia))
     .on_right_press(Message::Ui(Ui::ViewerMenu(true)))
     .on_move(|at| Message::Ui(Ui::ViewerCursor(at)));
@@ -1047,14 +1066,18 @@ pub fn media_viewer(app: &App) -> Option<Element<'_, Message>> {
                 let (w, h) = (theme::VIEWER_MENU_WIDTH, theme::VIEWER_MENU_HEIGHT);
                 let x = at.x.min(size.width - w - 4.0).max(0.0);
                 let y = at.y.min(size.height - h - 4.0).max(0.0);
-                container(opaque(viewer_menu(app, chat, id)))
-                    .padding(Padding {
-                        top: y,
-                        left: x,
-                        right: 0.0,
-                        bottom: 0.0,
-                    })
-                    .into()
+                container(opaque(motion::popup(
+                    viewer_menu(app, chat, id),
+                    Origin::TOP_LEFT,
+                    app.theme.palette,
+                )))
+                .padding(Padding {
+                    top: y,
+                    left: x,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into()
             })
         ]
         .into(),

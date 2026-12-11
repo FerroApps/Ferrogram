@@ -84,6 +84,9 @@ a `v*` tag push also releases.
   `cursor.position()`, not `CursorMoved`'s position (only the cursor is translated).
 - Photo bubbles are as wide as the photo (`photo_box` + padding); a Fill spacer in a bubble grows it to
   `bubble_max_width`, so a caption-less photo puts its time on a pill over the photo instead.
+- Motion (`ui/motion.rs`, architecture 11.10): popups/dialogs/chat switch/hover animate through self-redrawing
+  wrapper widgets, never an app tick or subscription; keep durations < 200 ms. A row wrapped in `motion::hover`
+  must not paint its own hover background.
 - Containers holding a `Fill` row still need `.width(Fill)` or their background shrinks.
 - `Dialog::peer_ref()` in grammers unwraps; use `peer().to_ref().await` instead.
 - Credentials: override (keyring `api-hash` + config.ini `api_id`) → env → embedded. Never commit real values.

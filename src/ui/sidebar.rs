@@ -7,6 +7,7 @@ use iced::{Alignment, Element, Length};
 
 use super::format;
 use super::icons::Icon;
+use super::motion::{self, Origin};
 use super::theme::{self, FONT_SEMIBOLD};
 use super::widgets::{avatar, avatar_photo, badge, emoji_line, emoji_plain, emoji_title, icon};
 use crate::app::{App, Message, Ui};
@@ -142,7 +143,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let menu: Element<'_, Message> = if app.main_menu {
         let name = app.me.as_ref().map(|u| u.name.clone()).unwrap_or_default();
-        container(
+        let menu = container(
             column![
                 row![
                     avatar(app.me.as_ref().map_or(0, |u| u.id), &name, None, 40.0),
@@ -170,8 +171,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
         )
         .padding(10)
         .width(Length::Fill)
-        .style(theme::popup(p))
-        .into()
+        .style(theme::popup(p));
+        motion::popup(menu, Origin::TOP, p).into()
     } else {
         Space::new().height(0).into()
     };
@@ -272,18 +273,17 @@ fn folder_strip(app: &App) -> Element<'_, Message> {
                 .on_press(Message::Ui(msg))
                 .style(theme::menu_item(p, danger))
         };
-        col = col.push(
-            container(
-                column![
-                    item(tr("Edit folder"), Ui::FolderEdit(f.id), false),
-                    item(tr("Delete folder…"), Ui::FolderDeleteAsk(f.id), true),
-                ]
-                .spacing(0),
-            )
-            .padding(4)
-            .width(Length::Fill)
-            .style(theme::popup(p)),
-        );
+        let menu = container(
+            column![
+                item(tr("Edit folder"), Ui::FolderEdit(f.id), false),
+                item(tr("Delete folder…"), Ui::FolderDeleteAsk(f.id), true),
+            ]
+            .spacing(0),
+        )
+        .padding(4)
+        .width(Length::Fill)
+        .style(theme::popup(p));
+        col = col.push(motion::popup(menu, Origin::TOP, p));
     }
     col.into()
 }
@@ -346,10 +346,14 @@ fn chat_entry<'a>(app: &'a App, c: &'a Chat) -> Element<'a, Message> {
     );
     column![
         row_el,
-        container(items)
-            .padding(4)
-            .width(Length::Fill)
-            .style(theme::popup(p))
+        motion::popup(
+            container(items)
+                .padding(4)
+                .width(Length::Fill)
+                .style(theme::popup(p)),
+            Origin::TOP,
+            p,
+        )
     ]
     .into()
 }
@@ -506,13 +510,17 @@ fn chat_row<'a>(app: &'a App, c: &'a Chat) -> Element<'a, Message> {
     .spacing(11)
     .align_y(Alignment::Center);
 
-    button(content)
-        .padding([6, 10])
-        .height(m.chat_row_height)
-        .width(Length::Fill)
-        .on_press(Message::Ui(Ui::SelectChat(c.id)))
-        .style(theme::chat_row(p, selected))
-        .into()
+    motion::hover(
+        button(content)
+            .padding([6, 10])
+            .height(m.chat_row_height)
+            .width(Length::Fill)
+            .on_press(Message::Ui(Ui::SelectChat(c.id)))
+            .style(theme::chat_row(p, selected)),
+        p.bg_hover,
+        0.0,
+    )
+    .into()
 }
 
 fn global_result_row<'a>(app: &'a App, hit: &'a GlobalHit) -> Element<'a, Message> {
@@ -552,13 +560,17 @@ fn global_result_row<'a>(app: &'a App, hit: &'a GlobalHit) -> Element<'a, Messag
     ]
     .spacing(11)
     .align_y(Alignment::Center);
-    button(content)
-        .padding([6, 10])
-        .height(m.chat_row_height)
-        .width(Length::Fill)
-        .on_press(Message::Ui(Ui::OpenResult(msg.chat_id, msg.id)))
-        .style(theme::chat_row(p, false))
-        .into()
+    motion::hover(
+        button(content)
+            .padding([6, 10])
+            .height(m.chat_row_height)
+            .width(Length::Fill)
+            .on_press(Message::Ui(Ui::OpenResult(msg.chat_id, msg.id)))
+            .style(theme::chat_row(p, false)),
+        p.bg_hover,
+        0.0,
+    )
+    .into()
 }
 
 fn message_result_row<'a>(app: &'a App, c: &'a Chat, msg: &'a ChatMessage) -> Element<'a, Message> {
@@ -593,11 +605,15 @@ fn message_result_row<'a>(app: &'a App, c: &'a Chat, msg: &'a ChatMessage) -> El
     ]
     .spacing(11)
     .align_y(Alignment::Center);
-    button(content)
-        .padding([6, 10])
-        .height(m.chat_row_height)
-        .width(Length::Fill)
-        .on_press(Message::Ui(Ui::OpenResult(c.id, msg.id)))
-        .style(theme::chat_row(p, false))
-        .into()
+    motion::hover(
+        button(content)
+            .padding([6, 10])
+            .height(m.chat_row_height)
+            .width(Length::Fill)
+            .on_press(Message::Ui(Ui::OpenResult(c.id, msg.id)))
+            .style(theme::chat_row(p, false)),
+        p.bg_hover,
+        0.0,
+    )
+    .into()
 }

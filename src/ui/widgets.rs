@@ -4,6 +4,7 @@ use iced::widget::{center, container, image, mouse_area, opaque, svg, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::icons::Icon;
+use super::motion::{self, Origin};
 use super::theme::{self, FONT_SEMIBOLD, FerroTheme};
 use crate::app::Message;
 use crate::model::{ChatKind, avatar_color_index, initials};
@@ -22,11 +23,26 @@ pub fn icon<'a>(i: Icon, size: f32, color: Color) -> Element<'a, Message> {
 /// plain `mouse_area` reports none outside its content. Without it every row
 /// under the dim backdrop kept its hover highlight and pointer shape, so the
 /// chat list flashed under the modal as the mouse moved over it.
+///
+/// The backdrop fades in and the card pops from the middle (`surface` is the
+/// card's background, for its fade-in: see `motion`).
 pub fn modal<'a>(
     card: impl Into<Element<'a, Message>>,
+    surface: Color,
     on_dismiss: Message,
 ) -> Element<'a, Message> {
-    opaque(mouse_area(center(opaque(card)).style(theme::fill(theme::SCRIM))).on_press(on_dismiss))
+    modal_rounded(card, surface, theme::POPUP_RADIUS, on_dismiss)
+}
+
+/// [`modal`] for a card whose corners are not `POPUP_RADIUS`.
+pub fn modal_rounded<'a>(
+    card: impl Into<Element<'a, Message>>,
+    surface: Color,
+    radius: f32,
+    on_dismiss: Message,
+) -> Element<'a, Message> {
+    let card = motion::pop(card, Origin::CENTER, surface, radius).duration(motion::DIALOG);
+    opaque(mouse_area(motion::scrim(center(opaque(card)), theme::SCRIM)).on_press(on_dismiss))
 }
 
 pub fn avatar<'a>(id: i64, title: &str, kind: Option<ChatKind>, size: f32) -> Element<'a, Message> {
