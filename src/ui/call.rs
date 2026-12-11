@@ -6,7 +6,7 @@ use iced::{Alignment, Element, Length};
 
 use super::icons::Icon;
 use super::theme::{self, FONT_SEMIBOLD};
-use super::widgets::{avatar_photo, emoji_text, emoji_title, icon, modal};
+use super::widgets::{avatar_photo, emoji_text, emoji_title, icon, modal_rounded};
 use crate::app::call::{CallSession, Direction, Phase};
 use crate::app::phone::DeviceKind;
 use crate::app::{App, Message, Ui};
@@ -337,7 +337,12 @@ pub fn panel(app: &App) -> Option<Element<'_, Message>> {
     } else {
         Message::Ui(Ui::CallExpand(false))
     };
-    Some(modal(card, dismiss))
+    Some(modal_rounded(
+        card,
+        theme::CALL_BG,
+        theme::CALL_RADIUS,
+        dismiss,
+    ))
 }
 
 /// The bar above the chat while a minimised call runs.

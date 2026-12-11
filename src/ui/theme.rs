@@ -242,6 +242,8 @@ impl FerroTheme {
 
 /// Dim layer behind modal cards.
 pub const SCRIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
+/// The photo viewer's backdrop.
+pub const VIEWER_SCRIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.88);
 
 // ---- calls (ui/call.rs)
 pub const CALL_PANEL_WIDTH: f32 = 340.0;
@@ -253,6 +255,7 @@ pub const CALL_BAR_HEIGHT: f32 = 38.0;
 pub const CALL_EMOJI: f32 = 26.0;
 pub const CALL_SIGNAL_BAR: f32 = 4.0;
 /// The call panel background (Telegram's call window is a deep blue).
+pub const CALL_RADIUS: f32 = 12.0;
 pub const CALL_BG: Color = rgb(0x1b2838);
 pub const CALL_BUTTON_BG: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.12);
 pub const CALL_BUTTON_ON: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.9);
@@ -285,7 +288,7 @@ pub fn call_card(p: Palette) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(CALL_BG)),
         border: Border {
-            radius: 12.0.into(),
+            radius: CALL_RADIUS.into(),
             width: POPUP_BORDER,
             color: p.border,
         },
@@ -484,22 +487,15 @@ pub fn popup_divider(p: Palette) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// A chat list row. Its hover highlight is not painted here: the row sits in
+/// a `motion::hover`, which fades it in and out behind the (transparent) row.
 pub fn chat_row(p: Palette, selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, status| {
-        let bg = if selected {
-            p.bg_selected
-        } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-            p.bg_hover
-        } else {
-            p.bg_sidebar
-        };
-        button::Style {
-            background: Some(Background::Color(bg)),
-            text_color: p.text_primary,
-            border: Border::default(),
-            shadow: Shadow::default(),
-            snap: true,
-        }
+    move |_, _| button::Style {
+        background: selected.then_some(Background::Color(p.bg_selected)),
+        text_color: p.text_primary,
+        border: Border::default(),
+        shadow: Shadow::default(),
+        snap: true,
     }
 }
 
