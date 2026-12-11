@@ -9,7 +9,9 @@ use iced::{Alignment, Color, ContentFit, Element, Length, Padding};
 use super::format;
 use super::icons::{Icon, tail_handle};
 use super::theme::{self, FONT_SEMIBOLD, NAME_COLORS};
-use super::widgets::{EMOJI_FONT, avatar_photo, emoji_plain, emoji_text, emoji_title, icon};
+use super::widgets::{
+    EMOJI_FONT, avatar_photo, emoji_plain, emoji_selectable, emoji_text, emoji_title, icon,
+};
 use crate::app::state::ComposeMode;
 use crate::app::{App, COMPOSER_ID, HISTORY_ID, Message, Ui};
 use crate::i18n::{tr, trf};
@@ -330,27 +332,45 @@ fn message_row<'a>(
     let out = msg.outgoing;
     let is_group = chat.is_some_and(|c| c.kind == ChatKind::Group) && !out;
 
+    // Photos set the bubble's width (Telegram style): a caption wraps to
+    // the photo instead of the bubble growing to its maximum width, and a
+    // photo alone carries its time on a pill over its bottom-right corner.
+    let photo_width = match &msg.media {
+        Some(Media::Photo { width, height, .. }) => Some(theme::photo_box(*width, *height).0),
+        _ => None,
+    };
+    let photo_only = photo_width.is_some() && msg.text.is_empty();
+    let meta_on_photo = photo_only && msg.reactions.is_empty();
+
     let mut body = Column::new().spacing(4);
     if show_name
         && !out
         && let Some(name) = &msg.sender_name
     {
-        body = body.push(emoji_title(
-            name.clone(),
-            m.font_s,
-            sender_color(msg.sender_id),
-        ));
+        let name = emoji_title(name.clone(), m.font_s, sender_color(msg.sender_id));
+        // A photo-only bubble has a thin frame: give the name the room
+        // the text bubbles have.
+        body = body.push(if photo_only {
+            container(name).padding(theme::PHOTO_NAME_PADDING).into()
+        } else {
+            name
+        });
     }
     if let Some(reply_id) = msg.reply_to {
         body = body.push(reply_quote(app, chat, reply_id, out));
     }
-    let mut has_media_block = false;
-    if let Some(media) = &msg.media {
-        has_media_block = true;
-        body = body.push(media_view(app, msg, media));
-    }
-
-    let time_col = if out { p.time_out } else { p.time_in };
+    let time_col = if meta_on_photo {
+        theme::PHOTO_META_TEXT
+    } else if out {
+        p.time_out
+    } else {
+        p.time_in
+    };
+    let check_col = if meta_on_photo {
+        theme::PHOTO_META_TEXT
+    } else {
+        p.check_out
+    };
     let mut meta = row![].spacing(3).align_y(Alignment::Center);
     if msg.edited {
         meta = meta.push(text(tr("edited")).size(m.font_xs).color(time_col));
@@ -368,30 +388,57 @@ fn message_row<'a>(
                 14.0,
                 Color {
                     a: 0.4,
-                    ..p.check_out
+                    ..check_col
                 },
             ),
             SendState::Failed => text("!").size(m.font_s).color(p.danger).into(),
-            SendState::Sent if read => icon(Icon::CheckCheck, 15.0, p.check_out),
-            SendState::Sent => icon(Icon::Check, 15.0, p.check_out),
+            SendState::Sent if read => icon(Icon::CheckCheck, 15.0, check_col),
+            SendState::Sent => icon(Icon::Check, 15.0, check_col),
         };
         meta = meta.push(el);
     }
 
     let mut meta = Some(meta);
+    if let Some(media) = &msg.media {
+        let el = media_view(app, msg, media);
+        let el = match meta.take_if(|_| meta_on_photo) {
+            Some(mt) => stack![
+                el,
+                container(
+                    container(mt)
+                        .padding([2, 6])
+                        .style(theme::pill(theme::PHOTO_META_BG, theme::PHOTO_META_RADIUS))
+                )
+                .padding(theme::PHOTO_META_INSET)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_right(Length::Fill)
+                .align_bottom(Length::Fill)
+            ]
+            .into(),
+            None => el,
+        };
+        body = body.push(el);
+    }
     let short = !msg.text.contains('\n')
         && msg.text.chars().count() < 34
         && msg.reactions.is_empty()
         && !msg.text.is_empty();
     if !msg.text.is_empty() {
-        let txt = emoji_text(msg.text.clone(), m.font_m, p.text_primary);
+        let txt = emoji_selectable(
+            msg.text.clone(),
+            m.font_m,
+            p.text_primary,
+            theme::bubble_selection(p, out),
+            app.selection.is_none(),
+        );
         if let (true, Some(mt)) = (short, meta.take_if(|_| short)) {
             body = body.push(row![txt, Space::new().width(10), mt].align_y(Alignment::End));
         } else {
             body = body.push(txt);
         }
     }
-    if !short {
+    if !short && !meta_on_photo {
         let mut bottom = row![].spacing(4).align_y(Alignment::Center);
         for r in &msg.reactions {
             bottom = bottom.push(
@@ -417,8 +464,7 @@ fn message_row<'a>(
         body = body.push(bottom);
     }
 
-    let photo_only = matches!(msg.media, Some(Media::Photo { .. })) && msg.text.is_empty();
-    let pad = if has_media_block && photo_only {
+    let pad = if photo_only {
         Padding::new(4.0)
     } else {
         Padding {
@@ -430,7 +476,10 @@ fn message_row<'a>(
     };
     let bubble = container(body)
         .padding(pad)
-        .max_width(m.bubble_max_width)
+        .max_width(match photo_width {
+            Some(w) => (w + pad.left + pad.right).min(m.bubble_max_width),
+            None => m.bubble_max_width,
+        })
         .style(theme::bubble(p, m, out, tail));
     // Messages still being sent (temporary negative ids) get no actions.
     let bubble = if msg.id > 0 {

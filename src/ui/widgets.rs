@@ -226,6 +226,27 @@ pub fn emoji_plain<'a>(s: String, size: f32, color: Color) -> Element<'a, Messag
     emoji_rich(s, size, color, false, None)
 }
 
+/// Wrapped message text the mouse can select and copy (Ctrl+C), with the
+/// colour emoji font for emoji runs. `enabled: false` ignores the mouse.
+pub fn emoji_selectable<'a>(
+    s: String,
+    size: f32,
+    color: Color,
+    selection: Color,
+    enabled: bool,
+) -> Element<'a, Message> {
+    let spans = emoji_runs(&s)
+        .into_iter()
+        .map(|(e, run)| {
+            let sp = iced::widget::span(run).color(color);
+            if e { sp.font(EMOJI_FONT) } else { sp }
+        })
+        .collect();
+    super::selectable::SelectableText::new(spans, size, selection)
+        .enabled(enabled)
+        .into()
+}
+
 fn emoji_text_wrapped<'a>(s: String, size: f32, color: Color, wrap: bool) -> Element<'a, Message> {
     emoji_rich(s, size, color, wrap, None)
 }

@@ -9,6 +9,7 @@ pub mod icons;
 pub mod info;
 pub mod login;
 pub mod poll;
+pub mod selectable;
 pub mod settings;
 pub mod sidebar;
 pub mod theme;

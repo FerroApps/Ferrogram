@@ -422,8 +422,15 @@ pub const POLL_REMOVE_PADDING: f32 = 5.0;
 
 /// Largest photo in a bubble, and the shortest side it is grown to.
 pub const PHOTO_MAX_WIDTH: f32 = 360.0;
-pub const PHOTO_MAX_HEIGHT: f32 = 420.0;
+pub const PHOTO_MAX_HEIGHT: f32 = 360.0;
 pub const PHOTO_MIN_SIDE: f32 = 100.0;
+/// The time pill drawn over the corner of a photo without a caption.
+pub const PHOTO_META_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
+pub const PHOTO_META_TEXT: Color = Color::WHITE;
+pub const PHOTO_META_RADIUS: f32 = 10.0;
+pub const PHOTO_META_INSET: f32 = 6.0;
+/// Room around the sender's name above a photo without a caption.
+pub const PHOTO_NAME_PADDING: [u16; 2] = [2, 7];
 
 /// The box a `width` x `height` photo is drawn in: its own aspect ratio,
 /// as large as fits `PHOTO_MAX_WIDTH` x `PHOTO_MAX_HEIGHT`, never a side
@@ -648,11 +655,29 @@ pub fn input(
             icon: p.text_muted,
             placeholder: p.text_muted,
             value: p.text_primary,
-            selection: Color {
-                a: 0.45,
-                ..p.accent
-            },
+            selection: text_selection(p),
         }
+    }
+}
+
+/// Background of selected text (text inputs and message bubbles).
+pub fn text_selection(p: Palette) -> Color {
+    Color {
+        a: 0.45,
+        ..p.accent
+    }
+}
+
+/// Selected text inside a message bubble: the accent tint vanishes on the
+/// outgoing (accent-coloured) bubble, so that one gets a light veil.
+pub fn bubble_selection(p: Palette, outgoing: bool) -> Color {
+    if outgoing {
+        Color {
+            a: 0.28,
+            ..Color::WHITE
+        }
+    } else {
+        text_selection(p)
     }
 }
 

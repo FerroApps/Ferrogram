@@ -17,6 +17,8 @@ pub enum ScreenshotTarget {
     LoginCode,
     LoginPassword,
     Chats,
+    /// A group with a portrait photo sent without a caption.
+    Photos,
     Search,
     Reply,
     /// A message's context menu (quick reactions + actions), on an outgoing
@@ -64,6 +66,7 @@ impl ScreenshotTarget {
             "login-code" => Self::LoginCode,
             "login-password" => Self::LoginPassword,
             "chats" => Self::Chats,
+            "photos" => Self::Photos,
             "search" => Self::Search,
             "reply" => Self::Reply,
             "message-menu" => Self::MessageMenu,

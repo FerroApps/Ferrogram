@@ -78,6 +78,12 @@ a `v*` tag push also releases.
   the quad, so popups grew a solid black band and left halos on hover. Popups use `theme::popup`
   (flat, 1 px border); `theme::tests::no_blurred_shadows` guards it. The message menu is sized from
   its reaction strip (`theme::message_menu_width`, fixed `REACTION_SLOT`s): never a hard-coded width.
+- Message text is `ui/selectable.rs` (`widgets::emoji_selectable`): iced text has no selection, so it lays
+  out spans like `rich_text` on the concrete `iced::Renderer` and reads the cosmic-text buffer (hit test,
+  `LayoutRun::highlight`). Never capture the press (double click = reply). Inside a scrollable use
+  `cursor.position()`, not `CursorMoved`'s position (only the cursor is translated).
+- Photo bubbles are as wide as the photo (`photo_box` + padding); a Fill spacer in a bubble grows it to
+  `bubble_max_width`, so a caption-less photo puts its time on a pill over the photo instead.
 - Containers holding a `Fill` row still need `.width(Fill)` or their background shrinks.
 - `Dialog::peer_ref()` in grammers unwraps; use `peer().to_ref().await` instead.
 - Credentials: override (keyring `api-hash` + config.ini `api_id`) → env → embedded. Never commit real values.
