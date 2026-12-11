@@ -468,3 +468,22 @@ text. No new crate; the language is one global (`AtomicU8`) read on every
 * Tests (`i18n::tests`): no duplicate keys, no empty values, placeholders
   match, and a scan of `src/` for `tr("…")` literals that fails if one has no
   catalog entry.
+
+### 11.10 Motion
+
+Short transitions live in `ui/motion.rs`: wrapper widgets that keep their clock in their own
+widget-tree state, start on the first `RedrawRequested` they see and call `shell.request_redraw()`
+only while moving. Nothing ticks the app (no subscription, no messages) and layout never changes,
+so a settled screen costs nothing and content is clickable from the first frame.
+
+- `motion::popup` / `pop`: menus, pickers, toasts and dialog cards grow from an origin (94 % → 100 %)
+  while a veil of their own surface colour lifts (140 ms; dialogs 170 ms).
+- `motion::scrim`: dialog and photo-viewer backdrops fade in (`widgets::modal` uses it).
+- `motion::fade(content, surface, key)`: the history fades in and slides up 6 px when `key`
+  (the open chat) changes; it starts at 60 % veil so a switch never looks blank. Also the info panel.
+- `motion::hover`: chat list rows fade their hover highlight in and out (110 ms); their button style
+  (`theme::chat_row`) must not paint one.
+
+The renderer has no layer opacity, hence the veil: it is drawn in a layer of its own because quads
+sit below text within a layer, and transformed content is clipped to its own box (a child layer
+draws above the parent's later primitives). Keep every duration under 200 ms (`effects_stay_short`).
