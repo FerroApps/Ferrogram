@@ -78,6 +78,9 @@ a `v*` tag push also releases.
   the quad, so popups grew a solid black band and left halos on hover. Popups use `theme::popup`
   (flat, 1 px border); `theme::tests::no_blurred_shadows` guards it. The message menu is sized from
   its reaction strip (`theme::message_menu_width`, fixed `REACTION_SLOT`s): never a hard-coded width.
+- Motion (`ui/motion.rs`, architecture 11.10): popups/dialogs/chat switch/hover animate through self-redrawing
+  wrapper widgets, never an app tick or subscription; keep durations < 200 ms. A row wrapped in `motion::hover`
+  must not paint its own hover background.
 - Containers holding a `Fill` row still need `.width(Fill)` or their background shrinks.
 - `Dialog::peer_ref()` in grammers unwraps; use `peer().to_ref().await` instead.
 - Credentials: override (keyring `api-hash` + config.ini `api_id`) → env → embedded. Never commit real values.

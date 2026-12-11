@@ -163,5 +163,5 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .padding(20)
         .width(440)
         .style(theme::popup(p));
-    modal(card, Message::Ui(Ui::CloseSettings))
+    modal(card, p.bg_elevated, Message::Ui(Ui::CloseSettings))
 }

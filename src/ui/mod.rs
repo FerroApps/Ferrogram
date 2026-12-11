@@ -8,6 +8,7 @@ pub mod format;
 pub mod icons;
 pub mod info;
 pub mod login;
+pub mod motion;
 pub mod poll;
 pub mod settings;
 pub mod sidebar;
@@ -41,7 +42,10 @@ fn main_view(app: &App) -> Element<'_, Message> {
     if let Some(panel) = info::view(app) {
         let divider2 = container(iced::widget::Space::new().width(1).height(Length::Fill))
             .style(theme::fill(p.border));
-        main = main.push(divider2).push(panel);
+        let key = app.info.as_ref().map_or(0, |i| i.chat as u64);
+        main = main
+            .push(divider2)
+            .push(motion::fade(panel, p.bg_sidebar, key));
     }
     let main: Element<'_, Message> = match call::bar(app) {
         Some(bar) => iced::widget::column![bar, main].into(),
@@ -50,11 +54,13 @@ fn main_view(app: &App) -> Element<'_, Message> {
     let mut layers = stack![main].width(Length::Fill).height(Length::Fill);
     if let Some(toast) = &app.toast {
         layers = layers.push(
-            container(
+            container(motion::popup(
                 container(text(toast.clone()).size(13).color(p.text_primary))
                     .padding([8, 14])
                     .style(theme::popup(p)),
-            )
+                motion::Origin::BOTTOM,
+                p,
+            ))
             .align_bottom(Length::Fill)
             .center_x(Length::Fill)
             .padding(80),
