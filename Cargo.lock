@@ -1783,7 +1783,7 @@ dependencies = [
 
 [[package]]
 name = "ferrogram"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "aes 0.9.4",
  "arboard",
