@@ -27,6 +27,8 @@ use crate::net::{Event, EventHub, TelegramApi, UploadKind};
 pub const MOCK_NOW: i64 = 1_795_012_320;
 pub const SELF_ID: i64 = 100;
 pub const ALICE: ChatId = 201;
+/// "Weekend Hiking" group (its last message is a photo without caption).
+pub const HIKING: ChatId = -303;
 pub const ECHO_BOT: ChatId = 206;
 pub const RUST_GROUP: ChatId = -301;
 /// Group whose title, senders and messages carry the tricky emoji sequences.
@@ -517,8 +519,9 @@ fn chats_and_history() -> (Vec<Chat>, BTreeMap<ChatId, Vec<Message>>) {
         m.text.clear();
         m.media = Some(Media::Photo {
             id: 9002,
-            width: 800,
-            height: 600,
+            // A portrait phone screenshot: the bubble must hug the photo.
+            width: 720,
+            height: 1600,
         });
     }
     if let Some(c) = chats.iter_mut().find(|c| c.id == -303) {
@@ -1092,9 +1095,22 @@ impl TelegramApi for FakeTelegram {
         Ok(out)
     }
 
-    async fn download_photo(&self, _chat: ChatId, id: MessageId) -> Result<Vec<u8>> {
+    async fn download_photo(&self, chat: ChatId, id: MessageId) -> Result<Vec<u8>> {
         self.call("download_photo").await?;
-        Ok(mock_photo_png(i64::from(id), 640, 427))
+        // Same aspect ratio as the message says, like the real server.
+        let size = self
+            .st()?
+            .history
+            .get(&chat)
+            .and_then(|h| h.iter().find(|m| m.id == id))
+            .and_then(|m| match m.media {
+                Some(Media::Photo { width, height, .. }) if width > 0 && height > 0 => {
+                    Some((640, (640 * height / width).min(1600)))
+                }
+                _ => None,
+            });
+        let (w, h) = size.unwrap_or((640, 427));
+        Ok(mock_photo_png(i64::from(id), w, h))
     }
 
     async fn search_global(&self, query: String, limit: usize) -> Result<Vec<GlobalHit>> {

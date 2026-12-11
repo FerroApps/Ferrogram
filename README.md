@@ -219,7 +219,7 @@ ICED_BACKEND=tiny-skia xvfb-run -a -s "-screen 0 1280x800x24" \
   ./target/debug/ferrogram --mock --screenshot chats docs/screenshots/chats.png
 ```
 
-Screens: `login-phone`, `login-code`, `login-password`, `chats`, `search`,
+Screens: `login-phone`, `login-code`, `login-password`, `chats`, `photos`, `search`,
 `reply`, `emoji`, `media`, `settings`, `header-menu`, `header-mute`,
 `header-confirm`, `select`, `search-from`.
 

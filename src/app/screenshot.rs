@@ -7,7 +7,7 @@ use iced::{Task, window};
 
 use super::{Done, Message, Ui};
 use crate::config::{Config, ScreenshotTarget};
-use crate::mock::{ALICE, CODE_2FA, RUST_GROUP};
+use crate::mock::{ALICE, CODE_2FA, HIKING, RUST_GROUP};
 use crate::model::TypingAction;
 use crate::net::Event;
 
@@ -67,6 +67,7 @@ pub fn script(config: &Config) -> Task<Message> {
             ),
             (900, ui(Ui::ComposerChanged(String::new()))),
         ],
+        ScreenshotTarget::Photos => vec![(400, ui(Ui::SelectChat(HIKING)))],
         ScreenshotTarget::Search => vec![
             (400, ui(Ui::SelectChat(ALICE))),
             (900, ui(Ui::SidebarSearch("hik".into()))),

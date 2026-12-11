@@ -10,6 +10,7 @@ pub mod info;
 pub mod login;
 pub mod motion;
 pub mod poll;
+pub mod selectable;
 pub mod settings;
 pub mod sidebar;
 pub mod theme;
