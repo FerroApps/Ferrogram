@@ -275,7 +275,11 @@ fn emoji_rich<'a>(
     font: Option<iced::Font>,
 ) -> Element<'a, Message> {
     use iced::widget::text::Wrapping;
-    let wrapping = if wrap { Wrapping::Word } else { Wrapping::None };
+    let wrapping = if wrap {
+        Wrapping::WordOrGlyph
+    } else {
+        Wrapping::None
+    };
     if !has_emoji(&s) {
         let t = text(s).size(size).color(color).wrapping(wrapping);
         return match font {

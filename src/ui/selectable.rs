@@ -42,7 +42,9 @@ impl<'a> SelectableText<'a> {
             spans,
             size,
             font: None,
-            wrapping: Wrapping::Word,
+            // Word wrap, breaking a word that is wider than the line (long
+            // links) at glyph level instead of letting it overflow the bubble.
+            wrapping: Wrapping::WordOrGlyph,
             selection,
             enabled: true,
         }
@@ -400,5 +402,31 @@ mod tests {
         let l = ["añb 👍 c"];
         // Byte 2 is inside "ñ", byte 6 inside the emoji: both move back.
         assert_eq!(selected_text(&l, (0, 2), (0, 6)), "ñb ");
+    }
+
+    #[test]
+    fn breaks_a_long_link_to_fit_the_line() {
+        let url = format!("https://example.com/reset/?token={}", "a1B2c3D4".repeat(20));
+        let wrapping = SelectableText::new(Vec::new(), 14.0, Color::BLACK).wrapping;
+        let bounds = Size::new(200.0, f32::INFINITY);
+        let text = core_text::Text {
+            content: url.as_str(),
+            bounds,
+            size: Pixels(14.0),
+            line_height: LineHeight::default(),
+            font: Font::default(),
+            align_x: core_text::Alignment::Default,
+            align_y: alignment::Vertical::Top,
+            shaping: Shaping::Advanced,
+            wrapping,
+        };
+        let one_line = Paragraph::with_text(core_text::Text {
+            wrapping: Wrapping::None,
+            ..text
+        });
+        let wrapped = Paragraph::with_text(text);
+        assert!(one_line.min_bounds().width > bounds.width);
+        assert!(wrapped.min_bounds().width <= bounds.width);
+        assert!(wrapped.min_bounds().height > one_line.min_bounds().height);
     }
 }
