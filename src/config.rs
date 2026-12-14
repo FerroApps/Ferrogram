@@ -57,6 +57,8 @@ pub enum ScreenshotTarget {
     UpdateBanner,
     /// Settings with the Updates section offering an update.
     UpdateSettings,
+    /// Several files waiting in the send preview.
+    AttachFiles,
 }
 
 impl ScreenshotTarget {
@@ -96,6 +98,7 @@ impl ScreenshotTarget {
             "call-bar" => Self::CallBar,
             "update-banner" => Self::UpdateBanner,
             "update-settings" => Self::UpdateSettings,
+            "attach-files" => Self::AttachFiles,
             _ => return None,
         })
     }

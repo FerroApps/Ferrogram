@@ -1,6 +1,7 @@
 //! App state + update (the "Elm" side). No I/O happens here directly: every
 //! side effect is a `Task` that calls `net`, `store` or `auth`.
 
+pub mod attach;
 pub mod background;
 pub mod call;
 mod chat_actions;
@@ -37,7 +38,7 @@ use crate::auth::vault::Vault;
 use crate::auth::{AuthCommand, AuthEvent, AuthState, SignInOutcome};
 use crate::config::{Config, ScreenshotTarget};
 use crate::error::{AuthError, Error, Redacted};
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::mock::{FakeOptions, FakeTelegram, MOCK_NOW};
 use crate::model::{
     Chat, ChatId, ConnState, GlobalHit, Media, Message as ChatMessage, MessageId, SendState,
@@ -162,7 +163,8 @@ pub struct App {
     pub global_searching: bool,
     pub composer: String,
     pub compose_mode: ComposeMode,
-    pub pending_file: Option<PendingFile>,
+    /// Files waiting for confirmation, in the order they will be sent.
+    pub pending_files: Vec<PendingFile>,
     /// Text the composer just got from a paste, with the time (ms).
     pub last_paste: Option<(String, i64)>,
     pub emoji_open: bool,
@@ -350,7 +352,7 @@ impl App {
             global_searching: false,
             composer: String::new(),
             compose_mode: ComposeMode::Normal,
-            pending_file: None,
+            pending_files: Vec::new(),
             last_paste: None,
             emoji_open: false,
             menu_for: None,
@@ -658,12 +660,7 @@ impl App {
         match ev {
             DndEvent::Dropped(paths) => {
                 tracing::debug!(files = paths.len(), "wayland drop");
-                Task::batch(
-                    paths
-                        .into_iter()
-                        .map(|p| self.update_ui(Ui::FileDropped(p)))
-                        .collect::<Vec<_>>(),
-                )
+                self.attach_paths(paths)
             }
             DndEvent::Hovered | DndEvent::Left => Task::none(),
         }
@@ -1753,7 +1750,7 @@ impl App {
                 }
             }
             Ui::Send => {
-                if self.pending_file.is_some() {
+                if !self.pending_files.is_empty() {
                     return self.update_ui(Ui::SendPendingFile);
                 }
                 self.send()
@@ -1763,55 +1760,40 @@ impl App {
                 Task::perform(
                     async {
                         rfd::AsyncFileDialog::new()
-                            .set_title(tr("Send file"))
-                            .pick_file()
+                            .set_title(tr("Send files"))
+                            .pick_files()
                             .await
+                            .unwrap_or_default()
+                            .iter()
                             .map(|f| f.path().to_path_buf())
+                            .collect()
                     },
-                    |p| Message::Ui(Ui::FilePicked(p)),
+                    |p| Message::Ui(Ui::FilesPicked(p)),
                 )
             }
-            Ui::FilePicked(Some(path)) | Ui::FileDropped(path) => {
-                if self.selected.is_none() || !self.auth.is_signed_in() {
-                    return self.toast(tr("Open a chat first to send a file.").into());
-                }
-                Task::perform(
-                    async move {
-                        let p = path.clone();
-                        // Header reads only (a few hundred KiB at most).
-                        let r = tokio::task::spawn_blocking(move || {
-                            let m = std::fs::metadata(&p)?;
-                            let kind = if m.is_dir() {
-                                UploadKind::Document
-                            } else {
-                                crate::upload::classify(&p)
-                            };
-                            Ok(FileProbe {
-                                size: m.len(),
-                                is_dir: m.is_dir(),
-                                kind,
-                            })
-                        })
-                        .await
-                        .map_err(|_| Error::Cancelled)
-                        .and_then(|r: std::io::Result<FileProbe>| r.map_err(Error::from));
-                        (path, r)
-                    },
-                    |(path, result)| Message::Done(Done::FileStat { path, result }),
-                )
-            }
+            Ui::FilePicked(Some(path)) | Ui::FileDropped(path) => self.attach_paths(vec![path]),
+            Ui::FilesPicked(paths) => self.attach_paths(paths),
             Ui::FilePicked(None) => Task::none(),
-            Ui::SendPendingFile => match self.pending_file.take() {
-                Some(f) => self.send_file(f),
-                None => Task::none(),
-            },
+            Ui::SendPendingFile => {
+                let files = std::mem::take(&mut self.pending_files);
+                self.send_files(files)
+            }
             Ui::TogglePendingAsFile => {
-                if let Some(f) = self.pending_file.as_mut() {
-                    f.kind = if f.kind.is_media() {
+                // One switch for all: any media goes as files, else back.
+                let to_files = self.pending_files.iter().any(|f| f.kind.is_media());
+                for f in &mut self.pending_files {
+                    f.kind = if to_files {
                         UploadKind::Document
                     } else {
                         f.detected
                     };
+                }
+                Task::none()
+            }
+            Ui::RemovePendingFile(i) => {
+                if i < self.pending_files.len() {
+                    let f = self.pending_files.remove(i);
+                    Self::forget_temp(f);
                 }
                 Task::none()
             }
@@ -2503,19 +2485,69 @@ impl App {
         ])
     }
 
-    /// Forget the pending file; a pasted temp image is deleted. `true` when
-    /// there was one.
+    /// Forget the pending files; pasted temp images are deleted. `true` when
+    /// there was any.
     fn drop_pending(&mut self) -> bool {
-        let Some(f) = self.pending_file.take() else {
+        if self.pending_files.is_empty() {
             return false;
-        };
+        }
+        for f in std::mem::take(&mut self.pending_files) {
+            Self::forget_temp(f);
+        }
+        true
+    }
+
+    /// A pasted temp image taken out of the preview is deleted.
+    fn forget_temp(f: PendingFile) {
         if f.temp {
             // A tiny unlink on a plain thread: no runtime needed in `update`.
             std::thread::spawn(move || {
                 let _ = std::fs::remove_file(f.path);
             });
         }
-        true
+    }
+
+    /// Picked, dropped or pasted files: probe them all in one task and add
+    /// them to the preview in the order given (one `Done::FileStat` each).
+    fn attach_paths(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
+        if paths.is_empty() {
+            return Task::none();
+        }
+        if self.selected.is_none() || !self.auth.is_signed_in() {
+            return self.toast(tr("Open a chat first to send a file.").into());
+        }
+        Task::perform(
+            async move {
+                // Header reads only (a few hundred KiB at most per file).
+                tokio::task::spawn_blocking(move || {
+                    paths
+                        .into_iter()
+                        .map(|p| {
+                            let r = std::fs::metadata(&p)
+                                .map(|m| FileProbe {
+                                    size: m.len(),
+                                    is_dir: m.is_dir(),
+                                    kind: if m.is_dir() {
+                                        UploadKind::Document
+                                    } else {
+                                        crate::upload::classify(&p)
+                                    },
+                                })
+                                .map_err(Error::from);
+                            (p, r)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await
+                .unwrap_or_default()
+            },
+            std::convert::identity,
+        )
+        .then(|probed: Vec<(PathBuf, Result<FileProbe, Error>)>| {
+            Task::run(futures::stream::iter(probed), |(path, result)| {
+                Message::Done(Done::FileStat { path, result })
+            })
+        })
     }
 
     /// The composer pasted text for the same Ctrl+V (a copied file's path):
@@ -2537,18 +2569,7 @@ impl App {
             Clip::Nothing => Task::none(),
             Clip::Files(files) => {
                 self.undo_text_paste();
-                let n = files.len();
-                let Some(first) = files.into_iter().next() else {
-                    return Task::none();
-                };
-                let attach = self.update_ui(Ui::FilePicked(Some(first)));
-                if n > 1 {
-                    let t = self
-                        .toast(tr("Only one file is sent at a time: attached the first.").into());
-                    Task::batch([attach, t])
-                } else {
-                    attach
-                }
+                self.attach_paths(files)
             }
             Clip::Image(png) => {
                 self.undo_text_paste();
@@ -2598,10 +2619,19 @@ impl App {
         )
     }
 
-    fn send_file(&mut self, file: PendingFile) -> Task<Message> {
+    /// Send the confirmed files in order: runs of photos and videos as
+    /// albums ([`attach::batches`]), the rest one message each. The caption
+    /// and the reply go on the first file; each file has its own optimistic
+    /// bubble, resolved by its own `Done::Sent`.
+    fn send_files(&mut self, files: Vec<PendingFile>) -> Task<Message> {
+        use futures::StreamExt;
         let Some(chat) = self.selected else {
+            files.into_iter().for_each(Self::forget_temp);
             return Task::none();
         };
+        if files.is_empty() {
+            return Task::none();
+        }
         let caption = std::mem::take(&mut self.composer);
         self.typing_throttle.reset();
         self.chats.set_draft(chat, None);
@@ -2609,37 +2639,83 @@ impl App {
             ComposeMode::Reply(id) => Some(id),
             _ => None,
         };
-        let mut pending = ChatMessage::text(chat, 0, true, self.now_ts(), &caption);
-        pending.reply_to = reply_to;
-        pending.media = Some(pending_media(&file));
-        let temp = match &mut self.conversation {
-            Some(conv) => conv.push_pending(pending),
-            None => return Task::none(),
-        };
-        let Some(api) = self.api.clone() else {
+        let now = self.now_ts();
+        let Some(conv) = self.conversation.as_mut() else {
+            files.into_iter().for_each(Self::forget_temp);
             return Task::none();
         };
-        let PendingFile {
-            path,
-            kind,
-            temp: is_paste,
-            ..
-        } = file;
+        let mut temps = Vec::with_capacity(files.len());
+        for (i, file) in files.iter().enumerate() {
+            let text = if i == 0 { caption.as_str() } else { "" };
+            let mut pending = ChatMessage::text(chat, 0, true, now, text);
+            pending.reply_to = if i == 0 { reply_to } else { None };
+            pending.media = Some(pending_media(file));
+            temps.push(conv.push_pending(pending));
+        }
+        let Some(api) = self.api.clone() else {
+            files.into_iter().for_each(Self::forget_temp);
+            return Task::none();
+        };
+        let kinds: Vec<UploadKind> = files.iter().map(|f| f.kind).collect();
+        // One send per batch: (temp ids, files, caption, reply).
+        let mut caption = Some(caption);
+        let mut reply_to = reply_to;
+        let sends: Vec<_> = attach::batches(&kinds)
+            .into_iter()
+            .map(|r| {
+                let items: Vec<(PathBuf, UploadKind, bool)> = files[r.clone()]
+                    .iter()
+                    .map(|f| (f.path.clone(), f.kind, f.temp))
+                    .collect();
+                (
+                    temps[r].to_vec(),
+                    items,
+                    caption.take().unwrap_or_default(),
+                    reply_to.take(),
+                )
+            })
+            .collect();
         let clear_draft = self.store_bg(move |s| s.set_draft(chat, None));
+        // Sequential, so the chat gets the files in the order picked.
+        let results = futures::stream::iter(sends)
+            .then(move |(temps, items, caption, reply_to)| {
+                let api = api.clone();
+                async move {
+                    let pasted: Vec<PathBuf> =
+                        items.iter().filter(|i| i.2).map(|i| i.0.clone()).collect();
+                    let mut items: Vec<(PathBuf, UploadKind)> =
+                        items.into_iter().map(|(p, k, _)| (p, k)).collect();
+                    let results: Vec<Result<ChatMessage, Error>> = if items.len() == 1 {
+                        let (path, kind) = items.remove(0);
+                        vec![api.send_file(chat, path, kind, caption, reply_to).await]
+                    } else {
+                        let n = items.len();
+                        match api.send_album(chat, items, caption, reply_to).await {
+                            Ok(sent) => {
+                                let mut sent = sent.into_iter();
+                                (0..n)
+                                    .map(|_| {
+                                        sent.next().ok_or_else(|| {
+                                            Error::Protocol("album item missing".into())
+                                        })
+                                    })
+                                    .collect()
+                            }
+                            Err(e) => vec![Err(e); n],
+                        }
+                    };
+                    for p in pasted {
+                        let _ = tokio::fs::remove_file(&p).await;
+                    }
+                    temps.into_iter().zip(results).collect::<Vec<_>>()
+                }
+            })
+            .flat_map(futures::stream::iter);
         Task::batch([
             clear_draft,
-            Task::perform(
-                async move {
-                    let r = api
-                        .send_file(chat, path.clone(), kind, caption, reply_to)
-                        .await;
-                    if is_paste {
-                        let _ = tokio::fs::remove_file(&path).await;
-                    }
-                    r
-                },
-                move |result| Message::Done(Done::Sent { chat, temp, result }),
-            ),
+            Task::run(results, move |(temp, result)| {
+                Message::Done(Done::Sent { chat, temp, result })
+            }),
         ])
     }
 
@@ -3265,8 +3341,16 @@ impl App {
                     self.toast(tr("Folders can't be sent. Drop a file instead.").into())
                 }
                 Ok(FileProbe { size, kind, .. }) => {
-                    self.drop_pending();
-                    self.pending_file = Some(PendingFile {
+                    if self.pending_files.iter().any(|f| f.path == path) {
+                        return Task::none();
+                    }
+                    if self.pending_files.len() >= attach::MAX_PENDING {
+                        return self.toast(trf(
+                            tr("At most {count} files can be sent at once."),
+                            &[("count", &attach::MAX_PENDING)],
+                        ));
+                    }
+                    self.pending_files.push(PendingFile {
                         temp: path.starts_with(self.config.paste_dir()),
                         name: path
                             .file_name()
