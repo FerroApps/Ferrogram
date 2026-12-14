@@ -394,6 +394,9 @@ pub fn bubble(
     }
 }
 
+/// The list of files waiting to be sent scrolls past this height.
+pub const PENDING_FILES_MAX_HEIGHT: f32 = 200.0;
+
 /// Corner radius of floating popups (menus, emoji panel, dialogs, toasts).
 pub const POPUP_RADIUS: f32 = 10.0;
 /// Width of the hairline border that separates a popup from what is under it.
