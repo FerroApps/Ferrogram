@@ -7,6 +7,7 @@ pub mod folders;
 pub mod format;
 pub mod icons;
 pub mod info;
+pub mod links;
 pub mod login;
 pub mod motion;
 pub mod poll;

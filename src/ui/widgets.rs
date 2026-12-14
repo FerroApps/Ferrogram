@@ -243,24 +243,59 @@ pub fn emoji_plain<'a>(s: String, size: f32, color: Color) -> Element<'a, Messag
 }
 
 /// Wrapped message text the mouse can select and copy (Ctrl+C), with the
-/// colour emoji font for emoji runs. `enabled: false` ignores the mouse.
+/// colour emoji font for emoji runs. Web links are drawn in `link` colour
+/// (not underlined, like Telegram Desktop) and open on click. `enabled: false` ignores the mouse.
 pub fn emoji_selectable<'a>(
     s: String,
     size: f32,
     color: Color,
+    link: Color,
     selection: Color,
     enabled: bool,
 ) -> Element<'a, Message> {
-    let spans = emoji_runs(&s)
+    let spans = message_spans(&s)
         .into_iter()
-        .map(|(e, run)| {
-            let sp = iced::widget::span(run).color(color);
+        .map(|(e, url, run)| {
+            let sp = iced::widget::span(run);
+            let sp = match url {
+                Some(url) => sp.color(link).link(url),
+                None => sp.color(color),
+            };
             if e { sp.font(EMOJI_FONT) } else { sp }
         })
         .collect();
     super::selectable::SelectableText::new(spans, size, selection)
         .enabled(enabled)
+        .on_link(|url| Message::Ui(crate::app::Ui::OpenLink(url)))
         .into()
+}
+
+/// `emoji_runs` further split at link boundaries: (is_emoji, link URL, run).
+pub fn message_spans(s: &str) -> Vec<(bool, Option<String>, String)> {
+    let links = super::links::find(s);
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (e, run) in emoji_runs(s) {
+        let end = at + run.len();
+        let mut i = at;
+        while i < end {
+            let link = links.iter().find(|l| l.range.start <= i && i < l.range.end);
+            let next = match link {
+                Some(l) => l.range.end.min(end),
+                None => links
+                    .iter()
+                    .map(|l| l.range.start)
+                    .filter(|&st| st > i)
+                    .min()
+                    .unwrap_or(end)
+                    .min(end),
+            };
+            out.push((e, link.map(|l| l.url.clone()), s[i..next].to_string()));
+            i = next;
+        }
+        at = end;
+    }
+    out
 }
 
 fn emoji_text_wrapped<'a>(s: String, size: f32, color: Color, wrap: bool) -> Element<'a, Message> {
@@ -306,6 +341,26 @@ fn emoji_rich<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn message_spans_mark_exactly_the_links() {
+        let t = "go 👍 https://example.com/a, then www.example.org";
+        let spans = message_spans(t);
+        let joined: String = spans.iter().map(|(_, _, r)| r.as_str()).collect();
+        assert_eq!(joined, t);
+        let linked: Vec<(&str, &str)> = spans
+            .iter()
+            .filter_map(|(_, u, r)| Some((u.as_deref()?, r.as_str())))
+            .collect();
+        assert_eq!(
+            linked,
+            [
+                ("https://example.com/a", "https://example.com/a"),
+                ("https://www.example.org", "www.example.org")
+            ]
+        );
+        assert!(spans.iter().any(|(e, u, _)| *e && u.is_none()));
+    }
 
     #[test]
     fn finds_system_font_file() {

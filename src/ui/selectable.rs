@@ -4,6 +4,9 @@
 //! this widget lays its spans out like `rich_text` and reads the laid-out
 //! cosmic-text buffer for hit tests and highlight rectangles.
 //!
+//! Spans may carry a link (a URL): a click on it that selects nothing
+//! publishes `on_link(url)`, and the pointer becomes a hand over it.
+//!
 //! A press is never captured, so the bubble's double click (reply) and right
 //! click (message menu) keep working over the text. The selection lives in
 //! the widget's tree state and is dropped when the text changes, so a list
@@ -27,17 +30,18 @@ use iced::{
 pub type Pos = (usize, usize);
 
 /// Rich text whose content can be selected and copied.
-pub struct SelectableText<'a> {
-    spans: Vec<Span<'a, (), Font>>,
+pub struct SelectableText<'a, Message> {
+    spans: Vec<Span<'a, String, Font>>,
     size: f32,
     font: Option<Font>,
     wrapping: Wrapping,
     selection: Color,
     enabled: bool,
+    on_link: Option<Box<dyn Fn(String) -> Message + 'a>>,
 }
 
-impl<'a> SelectableText<'a> {
-    pub fn new(spans: Vec<Span<'a, (), Font>>, size: f32, selection: Color) -> Self {
+impl<'a, Message> SelectableText<'a, Message> {
+    pub fn new(spans: Vec<Span<'a, String, Font>>, size: f32, selection: Color) -> Self {
         Self {
             spans,
             size,
@@ -47,7 +51,14 @@ impl<'a> SelectableText<'a> {
             wrapping: Wrapping::WordOrGlyph,
             selection,
             enabled: true,
+            on_link: None,
         }
+    }
+
+    /// The message to publish when a link span is clicked.
+    pub fn on_link(mut self, f: impl Fn(String) -> Message + 'a) -> Self {
+        self.on_link = Some(Box::new(f));
+        self
     }
 
     pub fn font(mut self, font: Font) -> Self {
@@ -69,7 +80,7 @@ impl<'a> SelectableText<'a> {
 
 #[derive(Default)]
 struct State {
-    spans: Vec<Span<'static, (), Font>>,
+    spans: Vec<Span<'static, String, Font>>,
     paragraph: Paragraph,
     anchor: Option<Pos>,
     head: Option<Pos>,
@@ -154,8 +165,8 @@ fn hit(buffer: &Buffer, p: Point, height: f32) -> Option<Pos> {
 
 fn spans_text<'s>(
     t: core_text::Text<(), Font>,
-    spans: &'s [Span<'s, (), Font>],
-) -> core_text::Text<&'s [Span<'s, (), Font>], Font> {
+    spans: &'s [Span<'s, String, Font>],
+) -> core_text::Text<&'s [Span<'s, String, Font>], Font> {
     core_text::Text {
         content: spans,
         bounds: t.bounds,
@@ -181,7 +192,22 @@ fn is_copy(
             || matches!(key.as_ref(), keyboard::Key::Character("c")))
 }
 
-impl<Message> Widget<Message, Theme, iced::Renderer> for SelectableText<'_> {
+/// The URL of the link span under `p` (relative to the text's top-left).
+fn link_at<'s>(
+    paragraph: &Paragraph,
+    spans: &'s [Span<'_, String, Font>],
+    p: Point,
+) -> Option<&'s str> {
+    let i = paragraph.hit_span(p)?;
+    // `hit_span` maps a point past a wrapped line's end to the next glyph:
+    // only a point on the span's own glyphs counts.
+    if !paragraph.span_bounds(i).iter().any(|r| r.contains(p)) {
+        return None;
+    }
+    spans.get(i)?.link.as_deref()
+}
+
+impl<Message> Widget<Message, Theme, iced::Renderer> for SelectableText<'_, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -333,6 +359,16 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for SelectableText<'_> {
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.dragging => {
                 state.dragging = false;
+                // A click (nothing selected) on a link opens it.
+                if state.range().is_none()
+                    && let Some(on_link) = &self.on_link
+                    && let Some(p) = cursor.position_over(bounds)
+                {
+                    let rel = Point::new(p.x - bounds.x, p.y - bounds.y);
+                    if let Some(url) = link_at(&state.paragraph, &state.spans, rel) {
+                        shell.publish(on_link(url.to_string()));
+                    }
+                }
             }
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key,
@@ -365,7 +401,16 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for SelectableText<'_> {
         _renderer: &iced::Renderer,
     ) -> mouse::Interaction {
         let state = tree.state.downcast_ref::<State>();
-        if self.enabled && (state.dragging || cursor.is_over(layout.bounds())) {
+        let bounds = layout.bounds();
+        let over_link = !state.dragging
+            && self.on_link.is_some()
+            && cursor.position_over(bounds).is_some_and(|p| {
+                let rel = Point::new(p.x - bounds.x, p.y - bounds.y);
+                link_at(&state.paragraph, &state.spans, rel).is_some()
+            });
+        if self.enabled && over_link {
+            mouse::Interaction::Pointer
+        } else if self.enabled && (state.dragging || cursor.is_over(bounds)) {
             mouse::Interaction::Text
         } else {
             mouse::Interaction::None
@@ -373,8 +418,8 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for SelectableText<'_> {
     }
 }
 
-impl<'a, Message: 'a> From<SelectableText<'a>> for Element<'a, Message> {
-    fn from(t: SelectableText<'a>) -> Self {
+impl<'a, Message: 'a> From<SelectableText<'a, Message>> for Element<'a, Message> {
+    fn from(t: SelectableText<'a, Message>) -> Self {
         Element::new(t)
     }
 }
@@ -407,7 +452,7 @@ mod tests {
     #[test]
     fn breaks_a_long_link_to_fit_the_line() {
         let url = format!("https://example.com/reset/?token={}", "a1B2c3D4".repeat(20));
-        let wrapping = SelectableText::new(Vec::new(), 14.0, Color::BLACK).wrapping;
+        let wrapping = SelectableText::<()>::new(Vec::new(), 14.0, Color::BLACK).wrapping;
         let bounds = Size::new(200.0, f32::INFINITY);
         let text = core_text::Text {
             content: url.as_str(),
@@ -428,5 +473,55 @@ mod tests {
         assert!(one_line.min_bounds().width > bounds.width);
         assert!(wrapped.min_bounds().width <= bounds.width);
         assert!(wrapped.min_bounds().height > one_line.min_bounds().height);
+    }
+
+    /// Clicks or drags over "go https://example.com/x now" laid out alone.
+    fn published(events: &[(f32, bool)]) -> Vec<String> {
+        use iced::advanced::clipboard;
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        let spans = vec![
+            iced::widget::span("go "),
+            iced::widget::span("https://example.com/x").link("https://example.com/x".to_string()),
+            iced::widget::span(" now"),
+        ];
+        let el: Element<'_, String> = SelectableText::new(spans, 14.0, Color::BLACK)
+            .on_link(|u| u)
+            .into();
+        let mut renderer =
+            iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(Font::DEFAULT, Pixels(14.0)));
+        let mut ui =
+            UserInterface::build(el, Size::new(600.0, 100.0), Cache::default(), &mut renderer);
+        let mut out = Vec::new();
+        for &(x, down) in events {
+            let at = Point::new(x, 8.0);
+            let button = if down {
+                mouse::Event::ButtonPressed(mouse::Button::Left)
+            } else {
+                mouse::Event::ButtonReleased(mouse::Button::Left)
+            };
+            let _ = ui.update(
+                &[
+                    Event::Mouse(mouse::Event::CursorMoved { position: at }),
+                    Event::Mouse(button),
+                ],
+                mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut out,
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn a_click_on_a_link_opens_it_but_a_drag_or_plain_text_does_not() {
+        // "go " is ~20 px wide at 14 px: x = 60 is inside the link.
+        assert_eq!(
+            published(&[(60.0, true), (60.0, false)]),
+            ["https://example.com/x"]
+        );
+        assert!(published(&[(60.0, true), (100.0, false)]).is_empty());
+        assert!(published(&[(5.0, true), (5.0, false)]).is_empty());
+        assert!(published(&[(590.0, true), (590.0, false)]).is_empty());
     }
 }
