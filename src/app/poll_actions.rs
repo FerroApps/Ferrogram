@@ -39,11 +39,14 @@ impl App {
                         rfd::AsyncFileDialog::new()
                             .set_title(tr("Send photo or video"))
                             .add_filter(tr("Photos and videos"), MEDIA_EXTENSIONS)
-                            .pick_file()
+                            .pick_files()
                             .await
+                            .unwrap_or_default()
+                            .iter()
                             .map(|f| f.path().to_path_buf())
+                            .collect()
                     },
-                    |p| Message::Ui(Ui::FilePicked(p)),
+                    |p| Message::Ui(Ui::FilesPicked(p)),
                 )
             }
             Ui::NewPoll => {

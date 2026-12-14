@@ -83,8 +83,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
     if app.compose_mode != ComposeMode::Normal {
         col = col.push(compose_bar(app));
     }
-    if let Some(f) = &app.pending_file {
-        col = col.push(pending_file_bar(app, f));
+    if !app.pending_files.is_empty() {
+        col = col.push(pending_files_bar(app));
     }
     col = col.push(match super::chatmenu::select_bar(app) {
         Some(bar) => bar,
@@ -885,31 +885,41 @@ fn compose_bar(app: &App) -> Element<'_, Message> {
     .into()
 }
 
-fn pending_file_bar<'a>(app: &'a App, f: &'a crate::app::PendingFile) -> Element<'a, Message> {
-    let t = &app.theme;
-    let (p, m) = (t.palette, t.metrics);
+/// Icon and "Send as …" label of one pending file.
+fn pending_kind(kind: crate::net::UploadKind) -> (&'static str, Icon) {
     use crate::net::UploadKind as K;
-    let (kind, glyph) = match f.kind {
+    match kind {
         K::Photo { .. } => (tr("Send as photo"), Icon::Image),
         K::Video(_) => (tr("Send as video"), Icon::Film),
         K::Animation => (tr("Send as GIF"), Icon::ImagePlay),
         K::Audio(_) => (tr("Send as audio"), Icon::Music),
         K::Document => (tr("Send as file"), Icon::File),
-    };
-    // Media can go as a plain file instead, and back.
-    let switch: Option<Element<'a, Message>> = f.detected.is_media().then(|| {
-        let label = if f.kind.is_media() {
-            tr("Send as file instead")
-        } else {
-            tr("Send as media")
-        };
-        button(text(label).size(m.font_s).color(p.link))
-            .padding([6, 8])
-            .on_press(Message::Ui(Ui::TogglePendingAsFile))
-            .style(theme::link_button(p))
-            .into()
-    });
-    container(
+    }
+}
+
+/// The files waiting for "Send": one row for a single file, else a
+/// scrollable list (each with its own remove button) under a summary row.
+fn pending_files_bar(app: &App) -> Element<'_, Message> {
+    let t = &app.theme;
+    let (p, m) = (t.palette, t.metrics);
+    let files = &app.pending_files;
+    // Media can go as plain files instead, and back (one switch for all).
+    let any_media = files.iter().any(|f| f.kind.is_media());
+    let switch: Option<Element<'_, Message>> =
+        files.iter().any(|f| f.detected.is_media()).then(|| {
+            let label = if any_media {
+                tr("Send as file instead")
+            } else {
+                tr("Send as media")
+            };
+            button(text(label).size(m.font_s).color(p.link))
+                .padding([6, 8])
+                .on_press(Message::Ui(Ui::TogglePendingAsFile))
+                .style(theme::link_button(p))
+                .into()
+        });
+    let file_info = |f: &'_ crate::app::PendingFile| {
+        let (kind, glyph) = pending_kind(f.kind);
         row![
             icon(glyph, 22.0, p.link),
             column![
@@ -925,26 +935,68 @@ fn pending_file_bar<'a>(app: &'a App, f: &'a crate::app::PendingFile) -> Element
             .spacing(1)
             .width(Length::Fill),
         ]
-        .push(switch)
-        .push(
-            button(text(tr("Send")).size(m.font_s).font(FONT_SEMIBOLD))
-                .padding([6, 14])
-                .on_press(Message::Ui(Ui::SendPendingFile))
-                .style(theme::primary_button(p)),
-        )
-        .push(
-            button(icon(Icon::X, 20.0, p.text_secondary))
-                .padding(6)
-                .on_press(Message::Ui(Ui::CancelPendingFile))
-                .style(theme::icon_button(p, true)),
-        )
         .spacing(12)
-        .align_y(Alignment::Center),
-    )
-    .padding([6, 16])
-    .width(Length::Fill)
-    .style(theme::fill(p.bg_sidebar))
-    .into()
+        .align_y(Alignment::Center)
+    };
+    let actions = |head: Element<'static, Message>| {
+        row![head]
+            .push(switch)
+            .push(
+                button(text(tr("Send")).size(m.font_s).font(FONT_SEMIBOLD))
+                    .padding([6, 14])
+                    .on_press(Message::Ui(Ui::SendPendingFile))
+                    .style(theme::primary_button(p)),
+            )
+            .push(
+                button(icon(Icon::X, 20.0, p.text_secondary))
+                    .padding(6)
+                    .on_press(Message::Ui(Ui::CancelPendingFile))
+                    .style(theme::icon_button(p, true)),
+            )
+            .spacing(12)
+            .align_y(Alignment::Center)
+    };
+    let content: Element<'_, Message> = match files.as_slice() {
+        [f] => actions(file_info(f).width(Length::Fill).into()).into(),
+        _ => {
+            let total: u64 = files.iter().map(|f| f.size).sum();
+            let summary = text(trf(
+                tr("{count} files · {size}"),
+                &[("count", &files.len()), ("size", &format::file_size(total))],
+            ))
+            .size(m.font_s)
+            .font(FONT_SEMIBOLD)
+            .color(p.text_primary)
+            .width(Length::Fill);
+            let list = Column::with_children(files.iter().enumerate().map(|(i, f)| {
+                file_info(f)
+                    .push(
+                        button(icon(Icon::X, 16.0, p.text_secondary))
+                            .padding(4)
+                            .on_press(Message::Ui(Ui::RemovePendingFile(i)))
+                            .style(theme::icon_button(p, true)),
+                    )
+                    .into()
+            }))
+            .spacing(6);
+            column![
+                actions(summary.into()),
+                container(
+                    scrollable(list)
+                        .height(Length::Shrink)
+                        .style(theme::scroll(p)),
+                )
+                .max_height(theme::PENDING_FILES_MAX_HEIGHT),
+            ]
+            .spacing(6)
+            .into()
+        }
+    };
+    container(content)
+        .padding([6, 16])
+        .width(Length::Fill)
+        .style(theme::fill(p.bg_sidebar))
+        .into()
 }
 
 fn composer(app: &App) -> Element<'_, Message> {
