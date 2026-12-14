@@ -435,6 +435,7 @@ fn message_row<'a>(
             msg.text.clone(),
             m.font_m,
             p.text_primary,
+            theme::message_link(p, out),
             theme::bubble_selection(p, out),
             app.selection.is_none(),
         );

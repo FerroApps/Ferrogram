@@ -60,6 +60,8 @@ pub struct Palette {
     pub check_out: Color,
     pub service_bg: Color,
     pub link: Color,
+    /// Links inside outgoing bubbles (`link` lacks contrast on `bubble_out`).
+    pub link_out: Color,
     pub selected_text: Color,
     pub reaction_in: Color,
     pub reaction_out: Color,
@@ -91,6 +93,7 @@ pub const NIGHT: Palette = Palette {
     check_out: rgb(0x64b5f6),
     service_bg: rgba(0x1e2c3a, 0.92),
     link: rgb(0x6ab3f3),
+    link_out: rgb(0xa5d4ff),
     selected_text: rgb(0xffffff),
     reaction_in: rgb(0x223448),
     reaction_out: rgb(0x386291),
@@ -122,6 +125,7 @@ pub const DAY: Palette = Palette {
     check_out: rgb(0x5dc452),
     service_bg: rgba(0x6a8296, 0.55),
     link: rgb(0x168acd),
+    link_out: rgb(0x168acd),
     selected_text: rgb(0xffffff),
     reaction_in: rgb(0xe8f3fc),
     reaction_out: rgb(0xd5f2c2),
@@ -669,6 +673,11 @@ pub fn text_selection(p: Palette) -> Color {
 
 /// Selected text inside a message bubble: the accent tint vanishes on the
 /// outgoing (accent-coloured) bubble, so that one gets a light veil.
+/// Link colour inside a message bubble.
+pub fn message_link(p: Palette, outgoing: bool) -> Color {
+    if outgoing { p.link_out } else { p.link }
+}
+
 pub fn bubble_selection(p: Palette, outgoing: bool) -> Color {
     if outgoing {
         Color {

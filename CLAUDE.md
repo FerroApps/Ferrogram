@@ -82,6 +82,8 @@ a `v*` tag push also releases.
   out spans like `rich_text` on the concrete `iced::Renderer` and reads the cosmic-text buffer (hit test,
   `LayoutRun::highlight`). Never capture the press (double click = reply). Inside a scrollable use
   `cursor.position()`, not `CursorMoved`'s position (only the cursor is translated).
+  Links: `ui/links.rs` finds http(s)/`www.` links in the plain text; `widgets::message_spans` gives them link spans,
+  a click that selects nothing publishes `Ui::OpenLink` (through `desktop::open_url`). Text wraps `WordOrGlyph`.
 - Photo bubbles are as wide as the photo (`photo_box` + padding); a Fill spacer in a bubble grows it to
   `bubble_max_width`, so a caption-less photo puts its time on a pill over the photo instead.
 - Motion (`ui/motion.rs`, architecture 11.10): popups/dialogs/chat switch/hover animate through self-redrawing
