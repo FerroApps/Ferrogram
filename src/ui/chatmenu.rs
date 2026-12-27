@@ -10,6 +10,7 @@ use iced::{Alignment, Element, Length, Padding};
 
 use super::format;
 use super::icons::Icon;
+use super::motion::{self, Origin};
 use super::theme::{self, FONT_SEMIBOLD};
 use super::widgets::{emoji_plain, emoji_title, icon, modal};
 use crate::app::chatmenu::{Dir, HeaderMenu, MenuItem, menu_items};
@@ -218,7 +219,7 @@ pub fn header_menu(app: &App) -> Option<Element<'_, Message>> {
         .style(theme::popup(p));
     Some(opaque(
         mouse_area(
-            container(opaque(card))
+            container(opaque(motion::popup(card, Origin::TOP_RIGHT, p)))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_right(Length::Fill)
@@ -279,7 +280,7 @@ pub fn confirm_dialog(app: &App) -> Option<Element<'_, Message>> {
         .padding(20)
         .width(380)
         .style(theme::popup(p));
-    Some(modal(card, Message::Ui(Ui::ConfirmCancel)))
+    Some(modal(card, p.bg_elevated, Message::Ui(Ui::ConfirmCancel)))
 }
 
 /// The header row while the in-chat search is open: it replaces the title.
@@ -396,7 +397,7 @@ pub fn from_picker<'a>(
     .max_height(340)
     .style(theme::popup(p));
     Some(
-        container(opaque(card))
+        container(opaque(motion::popup(card, Origin::TOP_RIGHT, p)))
             .width(Length::Fill)
             .align_right(Length::Fill)
             .padding(Padding {

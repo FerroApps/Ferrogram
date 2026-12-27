@@ -8,8 +8,11 @@ use iced::{Alignment, Color, ContentFit, Element, Length, Padding};
 
 use super::format;
 use super::icons::{Icon, tail_handle};
+use super::motion::{self, Origin};
 use super::theme::{self, FONT_SEMIBOLD, NAME_COLORS};
-use super::widgets::{EMOJI_FONT, avatar_photo, emoji_plain, emoji_text, emoji_title, icon};
+use super::widgets::{
+    EMOJI_FONT, avatar_photo, emoji_plain, emoji_selectable, emoji_text, emoji_title, icon,
+};
 use crate::app::state::ComposeMode;
 use crate::app::{App, COMPOSER_ID, HISTORY_ID, Message, Ui};
 use crate::i18n::{tr, trf};
@@ -41,7 +44,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let mut col = Column::new().width(Length::Fill).push(header(app, chat));
 
-    let history = history(app, chat, conv.messages(), conv.loading_older);
+    // A chat that was just opened fades in over the chat background.
+    let history = motion::fade(
+        history(app, chat, conv.messages(), conv.loading_older),
+        p.bg_panel,
+        chat_id as u64,
+    );
     let mut layers = stack![history].width(Length::Fill).height(Length::Fill);
     if !app.at_bottom || conv.detached {
         layers = layers.push(
@@ -75,8 +83,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
     if app.compose_mode != ComposeMode::Normal {
         col = col.push(compose_bar(app));
     }
-    if let Some(f) = &app.pending_file {
-        col = col.push(pending_file_bar(app, f));
+    if !app.pending_files.is_empty() {
+        col = col.push(pending_files_bar(app));
     }
     col = col.push(match super::chatmenu::select_bar(app) {
         Some(bar) => bar,
@@ -330,27 +338,45 @@ fn message_row<'a>(
     let out = msg.outgoing;
     let is_group = chat.is_some_and(|c| c.kind == ChatKind::Group) && !out;
 
+    // Photos set the bubble's width (Telegram style): a caption wraps to
+    // the photo instead of the bubble growing to its maximum width, and a
+    // photo alone carries its time on a pill over its bottom-right corner.
+    let photo_width = match &msg.media {
+        Some(Media::Photo { width, height, .. }) => Some(theme::photo_box(*width, *height).0),
+        _ => None,
+    };
+    let photo_only = photo_width.is_some() && msg.text.is_empty();
+    let meta_on_photo = photo_only && msg.reactions.is_empty();
+
     let mut body = Column::new().spacing(4);
     if show_name
         && !out
         && let Some(name) = &msg.sender_name
     {
-        body = body.push(emoji_title(
-            name.clone(),
-            m.font_s,
-            sender_color(msg.sender_id),
-        ));
+        let name = emoji_title(name.clone(), m.font_s, sender_color(msg.sender_id));
+        // A photo-only bubble has a thin frame: give the name the room
+        // the text bubbles have.
+        body = body.push(if photo_only {
+            container(name).padding(theme::PHOTO_NAME_PADDING).into()
+        } else {
+            name
+        });
     }
     if let Some(reply_id) = msg.reply_to {
         body = body.push(reply_quote(app, chat, reply_id, out));
     }
-    let mut has_media_block = false;
-    if let Some(media) = &msg.media {
-        has_media_block = true;
-        body = body.push(media_view(app, msg, media));
-    }
-
-    let time_col = if out { p.time_out } else { p.time_in };
+    let time_col = if meta_on_photo {
+        theme::PHOTO_META_TEXT
+    } else if out {
+        p.time_out
+    } else {
+        p.time_in
+    };
+    let check_col = if meta_on_photo {
+        theme::PHOTO_META_TEXT
+    } else {
+        p.check_out
+    };
     let mut meta = row![].spacing(3).align_y(Alignment::Center);
     if msg.edited {
         meta = meta.push(text(tr("edited")).size(m.font_xs).color(time_col));
@@ -368,30 +394,58 @@ fn message_row<'a>(
                 14.0,
                 Color {
                     a: 0.4,
-                    ..p.check_out
+                    ..check_col
                 },
             ),
             SendState::Failed => text("!").size(m.font_s).color(p.danger).into(),
-            SendState::Sent if read => icon(Icon::CheckCheck, 15.0, p.check_out),
-            SendState::Sent => icon(Icon::Check, 15.0, p.check_out),
+            SendState::Sent if read => icon(Icon::CheckCheck, 15.0, check_col),
+            SendState::Sent => icon(Icon::Check, 15.0, check_col),
         };
         meta = meta.push(el);
     }
 
     let mut meta = Some(meta);
+    if let Some(media) = &msg.media {
+        let el = media_view(app, msg, media);
+        let el = match meta.take_if(|_| meta_on_photo) {
+            Some(mt) => stack![
+                el,
+                container(
+                    container(mt)
+                        .padding([2, 6])
+                        .style(theme::pill(theme::PHOTO_META_BG, theme::PHOTO_META_RADIUS))
+                )
+                .padding(theme::PHOTO_META_INSET)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_right(Length::Fill)
+                .align_bottom(Length::Fill)
+            ]
+            .into(),
+            None => el,
+        };
+        body = body.push(el);
+    }
     let short = !msg.text.contains('\n')
         && msg.text.chars().count() < 34
         && msg.reactions.is_empty()
         && !msg.text.is_empty();
     if !msg.text.is_empty() {
-        let txt = emoji_text(msg.text.clone(), m.font_m, p.text_primary);
+        let txt = emoji_selectable(
+            msg.text.clone(),
+            m.font_m,
+            p.text_primary,
+            theme::message_link(p, out),
+            theme::bubble_selection(p, out),
+            app.selection.is_none(),
+        );
         if let (true, Some(mt)) = (short, meta.take_if(|_| short)) {
             body = body.push(row![txt, Space::new().width(10), mt].align_y(Alignment::End));
         } else {
             body = body.push(txt);
         }
     }
-    if !short {
+    if !short && !meta_on_photo {
         let mut bottom = row![].spacing(4).align_y(Alignment::Center);
         for r in &msg.reactions {
             bottom = bottom.push(
@@ -417,8 +471,7 @@ fn message_row<'a>(
         body = body.push(bottom);
     }
 
-    let photo_only = matches!(msg.media, Some(Media::Photo { .. })) && msg.text.is_empty();
-    let pad = if has_media_block && photo_only {
+    let pad = if photo_only {
         Padding::new(4.0)
     } else {
         Padding {
@@ -430,7 +483,10 @@ fn message_row<'a>(
     };
     let bubble = container(body)
         .padding(pad)
-        .max_width(m.bubble_max_width)
+        .max_width(match photo_width {
+            Some(w) => (w + pad.left + pad.right).min(m.bubble_max_width),
+            None => m.bubble_max_width,
+        })
         .style(theme::bubble(p, m, out, tail));
     // Messages still being sent (temporary negative ids) get no actions.
     let bubble = if msg.id > 0 {
@@ -723,6 +779,12 @@ fn message_menu<'a>(app: &'a App, msg: &'a ChatMessage) -> Element<'a, Message> 
         .width(theme::message_menu_width(QUICK_REACTIONS.len()))
         .padding(theme::MENU_PADDING)
         .style(theme::popup(p));
+    let origin = if msg.outgoing {
+        Origin::TOP_RIGHT
+    } else {
+        Origin::TOP_LEFT
+    };
+    let card = motion::popup(card, origin, p);
     let r = if msg.outgoing {
         row![
             Space::new().width(Length::Fill),
@@ -754,11 +816,15 @@ fn emoji_panel(app: &App) -> Element<'_, Message> {
         }
         grid = grid.push(r);
     }
-    container(opaque(container(grid).padding(8).style(theme::popup(p))))
-        .align_right(Length::Fill)
-        .align_bottom(Length::Fill)
-        .padding(10)
-        .into()
+    container(opaque(motion::popup(
+        container(grid).padding(8).style(theme::popup(p)),
+        Origin::BOTTOM_RIGHT,
+        p,
+    )))
+    .align_right(Length::Fill)
+    .align_bottom(Length::Fill)
+    .padding(10)
+    .into()
 }
 
 fn compose_bar(app: &App) -> Element<'_, Message> {
@@ -820,31 +886,41 @@ fn compose_bar(app: &App) -> Element<'_, Message> {
     .into()
 }
 
-fn pending_file_bar<'a>(app: &'a App, f: &'a crate::app::PendingFile) -> Element<'a, Message> {
-    let t = &app.theme;
-    let (p, m) = (t.palette, t.metrics);
+/// Icon and "Send as …" label of one pending file.
+fn pending_kind(kind: crate::net::UploadKind) -> (&'static str, Icon) {
     use crate::net::UploadKind as K;
-    let (kind, glyph) = match f.kind {
+    match kind {
         K::Photo { .. } => (tr("Send as photo"), Icon::Image),
         K::Video(_) => (tr("Send as video"), Icon::Film),
         K::Animation => (tr("Send as GIF"), Icon::ImagePlay),
         K::Audio(_) => (tr("Send as audio"), Icon::Music),
         K::Document => (tr("Send as file"), Icon::File),
-    };
-    // Media can go as a plain file instead, and back.
-    let switch: Option<Element<'a, Message>> = f.detected.is_media().then(|| {
-        let label = if f.kind.is_media() {
-            tr("Send as file instead")
-        } else {
-            tr("Send as media")
-        };
-        button(text(label).size(m.font_s).color(p.link))
-            .padding([6, 8])
-            .on_press(Message::Ui(Ui::TogglePendingAsFile))
-            .style(theme::link_button(p))
-            .into()
-    });
-    container(
+    }
+}
+
+/// The files waiting for "Send": one row for a single file, else a
+/// scrollable list (each with its own remove button) under a summary row.
+fn pending_files_bar(app: &App) -> Element<'_, Message> {
+    let t = &app.theme;
+    let (p, m) = (t.palette, t.metrics);
+    let files = &app.pending_files;
+    // Media can go as plain files instead, and back (one switch for all).
+    let any_media = files.iter().any(|f| f.kind.is_media());
+    let switch: Option<Element<'_, Message>> =
+        files.iter().any(|f| f.detected.is_media()).then(|| {
+            let label = if any_media {
+                tr("Send as file instead")
+            } else {
+                tr("Send as media")
+            };
+            button(text(label).size(m.font_s).color(p.link))
+                .padding([6, 8])
+                .on_press(Message::Ui(Ui::TogglePendingAsFile))
+                .style(theme::link_button(p))
+                .into()
+        });
+    let file_info = |f: &'_ crate::app::PendingFile| {
+        let (kind, glyph) = pending_kind(f.kind);
         row![
             icon(glyph, 22.0, p.link),
             column![
@@ -860,26 +936,68 @@ fn pending_file_bar<'a>(app: &'a App, f: &'a crate::app::PendingFile) -> Element
             .spacing(1)
             .width(Length::Fill),
         ]
-        .push(switch)
-        .push(
-            button(text(tr("Send")).size(m.font_s).font(FONT_SEMIBOLD))
-                .padding([6, 14])
-                .on_press(Message::Ui(Ui::SendPendingFile))
-                .style(theme::primary_button(p)),
-        )
-        .push(
-            button(icon(Icon::X, 20.0, p.text_secondary))
-                .padding(6)
-                .on_press(Message::Ui(Ui::CancelPendingFile))
-                .style(theme::icon_button(p, true)),
-        )
         .spacing(12)
-        .align_y(Alignment::Center),
-    )
-    .padding([6, 16])
-    .width(Length::Fill)
-    .style(theme::fill(p.bg_sidebar))
-    .into()
+        .align_y(Alignment::Center)
+    };
+    let actions = |head: Element<'static, Message>| {
+        row![head]
+            .push(switch)
+            .push(
+                button(text(tr("Send")).size(m.font_s).font(FONT_SEMIBOLD))
+                    .padding([6, 14])
+                    .on_press(Message::Ui(Ui::SendPendingFile))
+                    .style(theme::primary_button(p)),
+            )
+            .push(
+                button(icon(Icon::X, 20.0, p.text_secondary))
+                    .padding(6)
+                    .on_press(Message::Ui(Ui::CancelPendingFile))
+                    .style(theme::icon_button(p, true)),
+            )
+            .spacing(12)
+            .align_y(Alignment::Center)
+    };
+    let content: Element<'_, Message> = match files.as_slice() {
+        [f] => actions(file_info(f).width(Length::Fill).into()).into(),
+        _ => {
+            let total: u64 = files.iter().map(|f| f.size).sum();
+            let summary = text(trf(
+                tr("{count} files · {size}"),
+                &[("count", &files.len()), ("size", &format::file_size(total))],
+            ))
+            .size(m.font_s)
+            .font(FONT_SEMIBOLD)
+            .color(p.text_primary)
+            .width(Length::Fill);
+            let list = Column::with_children(files.iter().enumerate().map(|(i, f)| {
+                file_info(f)
+                    .push(
+                        button(icon(Icon::X, 16.0, p.text_secondary))
+                            .padding(4)
+                            .on_press(Message::Ui(Ui::RemovePendingFile(i)))
+                            .style(theme::icon_button(p, true)),
+                    )
+                    .into()
+            }))
+            .spacing(6);
+            column![
+                actions(summary.into()),
+                container(
+                    scrollable(list)
+                        .height(Length::Shrink)
+                        .style(theme::scroll(p)),
+                )
+                .max_height(theme::PENDING_FILES_MAX_HEIGHT),
+            ]
+            .spacing(6)
+            .into()
+        }
+    };
+    container(content)
+        .padding([6, 16])
+        .width(Length::Fill)
+        .style(theme::fill(p.bg_sidebar))
+        .into()
 }
 
 fn composer(app: &App) -> Element<'_, Message> {
@@ -973,17 +1091,20 @@ pub fn media_viewer(app: &App) -> Option<Element<'_, Message>> {
     let photo = mouse_area(content)
         .on_press(Message::Ui(Ui::ViewerMenu(false)))
         .on_right_press(Message::Ui(Ui::ViewerMenu(true)));
-    let base = mouse_area(
+    let base = mouse_area(motion::scrim(
         container(column![
             container(opaque(tools))
                 .align_right(Length::Fill)
                 .padding(10),
-            container(photo).padding([10, 80]).center(Length::Fill),
+            // The photo grows in while the backdrop fades in.
+            container(motion::pop(photo, Origin::CENTER, Color::TRANSPARENT, 0.0))
+                .padding([10, 80])
+                .center(Length::Fill),
         ])
         .width(Length::Fill)
-        .height(Length::Fill)
-        .style(theme::fill(Color::from_rgba(0.0, 0.0, 0.0, 0.88))),
-    )
+        .height(Length::Fill),
+        theme::VIEWER_SCRIM,
+    ))
     .on_press(Message::Ui(Ui::CloseMedia))
     .on_right_press(Message::Ui(Ui::ViewerMenu(true)))
     .on_move(|at| Message::Ui(Ui::ViewerCursor(at)));
@@ -998,14 +1119,18 @@ pub fn media_viewer(app: &App) -> Option<Element<'_, Message>> {
                 let (w, h) = (theme::VIEWER_MENU_WIDTH, theme::VIEWER_MENU_HEIGHT);
                 let x = at.x.min(size.width - w - 4.0).max(0.0);
                 let y = at.y.min(size.height - h - 4.0).max(0.0);
-                container(opaque(viewer_menu(app, chat, id)))
-                    .padding(Padding {
-                        top: y,
-                        left: x,
-                        right: 0.0,
-                        bottom: 0.0,
-                    })
-                    .into()
+                container(opaque(motion::popup(
+                    viewer_menu(app, chat, id),
+                    Origin::TOP_LEFT,
+                    app.theme.palette,
+                )))
+                .padding(Padding {
+                    top: y,
+                    left: x,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into()
             })
         ]
         .into(),

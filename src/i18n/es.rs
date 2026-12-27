@@ -508,7 +508,7 @@ pub static ES: &[(&str, &str)] = &[
         "Enter the numeric api_id and the 32-character api_hash.",
         "Escribe el api_id numérico y el api_hash de 32 caracteres.",
     ),
-    ("Send file", "Enviar archivo"),
+    ("Send files", "Enviar archivos"),
     (
         "Open a chat first to send a file.",
         "Abre un chat antes de enviar un archivo.",
@@ -519,9 +519,10 @@ pub static ES: &[(&str, &str)] = &[
     ),
     ("Save file", "Guardar archivo"),
     (
-        "Only one file is sent at a time: attached the first.",
-        "Solo se envía un archivo a la vez: se adjuntó el primero.",
+        "At most {count} files can be sent at once.",
+        "Como máximo se pueden enviar {count} archivos a la vez.",
     ),
+    ("{count} files · {size}", "{count} archivos · {size}"),
     (
         "For your safety this file type is not opened automatically. Choose where to save it.",
         "Por tu seguridad, este tipo de archivo no se abre automáticamente. Elige dónde guardarlo.",

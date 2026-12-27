@@ -4,6 +4,7 @@ use iced::widget::{center, container, image, mouse_area, opaque, svg, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::icons::Icon;
+use super::motion::{self, Origin};
 use super::theme::{self, FONT_SEMIBOLD, FerroTheme};
 use crate::app::Message;
 use crate::model::{ChatKind, avatar_color_index, initials};
@@ -22,11 +23,26 @@ pub fn icon<'a>(i: Icon, size: f32, color: Color) -> Element<'a, Message> {
 /// plain `mouse_area` reports none outside its content. Without it every row
 /// under the dim backdrop kept its hover highlight and pointer shape, so the
 /// chat list flashed under the modal as the mouse moved over it.
+///
+/// The backdrop fades in and the card pops from the middle (`surface` is the
+/// card's background, for its fade-in: see `motion`).
 pub fn modal<'a>(
     card: impl Into<Element<'a, Message>>,
+    surface: Color,
     on_dismiss: Message,
 ) -> Element<'a, Message> {
-    opaque(mouse_area(center(opaque(card)).style(theme::fill(theme::SCRIM))).on_press(on_dismiss))
+    modal_rounded(card, surface, theme::POPUP_RADIUS, on_dismiss)
+}
+
+/// [`modal`] for a card whose corners are not `POPUP_RADIUS`.
+pub fn modal_rounded<'a>(
+    card: impl Into<Element<'a, Message>>,
+    surface: Color,
+    radius: f32,
+    on_dismiss: Message,
+) -> Element<'a, Message> {
+    let card = motion::pop(card, Origin::CENTER, surface, radius).duration(motion::DIALOG);
+    opaque(mouse_area(motion::scrim(center(opaque(card)), theme::SCRIM)).on_press(on_dismiss))
 }
 
 pub fn avatar<'a>(id: i64, title: &str, kind: Option<ChatKind>, size: f32) -> Element<'a, Message> {
@@ -226,6 +242,62 @@ pub fn emoji_plain<'a>(s: String, size: f32, color: Color) -> Element<'a, Messag
     emoji_rich(s, size, color, false, None)
 }
 
+/// Wrapped message text the mouse can select and copy (Ctrl+C), with the
+/// colour emoji font for emoji runs. Web links are drawn in `link` colour
+/// (not underlined, like Telegram Desktop) and open on click. `enabled: false` ignores the mouse.
+pub fn emoji_selectable<'a>(
+    s: String,
+    size: f32,
+    color: Color,
+    link: Color,
+    selection: Color,
+    enabled: bool,
+) -> Element<'a, Message> {
+    let spans = message_spans(&s)
+        .into_iter()
+        .map(|(e, url, run)| {
+            let sp = iced::widget::span(run);
+            let sp = match url {
+                Some(url) => sp.color(link).link(url),
+                None => sp.color(color),
+            };
+            if e { sp.font(EMOJI_FONT) } else { sp }
+        })
+        .collect();
+    super::selectable::SelectableText::new(spans, size, selection)
+        .enabled(enabled)
+        .on_link(|url| Message::Ui(crate::app::Ui::OpenLink(url)))
+        .into()
+}
+
+/// `emoji_runs` further split at link boundaries: (is_emoji, link URL, run).
+pub fn message_spans(s: &str) -> Vec<(bool, Option<String>, String)> {
+    let links = super::links::find(s);
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (e, run) in emoji_runs(s) {
+        let end = at + run.len();
+        let mut i = at;
+        while i < end {
+            let link = links.iter().find(|l| l.range.start <= i && i < l.range.end);
+            let next = match link {
+                Some(l) => l.range.end.min(end),
+                None => links
+                    .iter()
+                    .map(|l| l.range.start)
+                    .filter(|&st| st > i)
+                    .min()
+                    .unwrap_or(end)
+                    .min(end),
+            };
+            out.push((e, link.map(|l| l.url.clone()), s[i..next].to_string()));
+            i = next;
+        }
+        at = end;
+    }
+    out
+}
+
 fn emoji_text_wrapped<'a>(s: String, size: f32, color: Color, wrap: bool) -> Element<'a, Message> {
     emoji_rich(s, size, color, wrap, None)
 }
@@ -238,7 +310,11 @@ fn emoji_rich<'a>(
     font: Option<iced::Font>,
 ) -> Element<'a, Message> {
     use iced::widget::text::Wrapping;
-    let wrapping = if wrap { Wrapping::Word } else { Wrapping::None };
+    let wrapping = if wrap {
+        Wrapping::WordOrGlyph
+    } else {
+        Wrapping::None
+    };
     if !has_emoji(&s) {
         let t = text(s).size(size).color(color).wrapping(wrapping);
         return match font {
@@ -265,6 +341,26 @@ fn emoji_rich<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn message_spans_mark_exactly_the_links() {
+        let t = "go 👍 https://example.com/a, then www.example.org";
+        let spans = message_spans(t);
+        let joined: String = spans.iter().map(|(_, _, r)| r.as_str()).collect();
+        assert_eq!(joined, t);
+        let linked: Vec<(&str, &str)> = spans
+            .iter()
+            .filter_map(|(_, u, r)| Some((u.as_deref()?, r.as_str())))
+            .collect();
+        assert_eq!(
+            linked,
+            [
+                ("https://example.com/a", "https://example.com/a"),
+                ("https://www.example.org", "www.example.org")
+            ]
+        );
+        assert!(spans.iter().any(|(e, u, _)| *e && u.is_none()));
+    }
 
     #[test]
     fn finds_system_font_file() {

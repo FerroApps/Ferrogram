@@ -9,6 +9,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use grammers_client::client::{LoginToken, PasswordToken};
+use grammers_client::media::InputMedia;
 use grammers_client::message::{InputMessage, InputReactions};
 use grammers_client::peer::Peer;
 use grammers_client::sender::UpdatesConfiguration;
@@ -626,6 +627,47 @@ impl TelegramApi for Grammers {
         let sent = api.client.send_message(peer, msg).await.map_err(map_err)?;
         api.convert(&sent)
             .ok_or_else(|| Error::Protocol("empty sent message".into()))
+    }
+
+    async fn send_album(
+        &self,
+        chat: ChatId,
+        items: Vec<(PathBuf, UploadKind)>,
+        caption: String,
+        reply_to: Option<MessageId>,
+    ) -> Result<Vec<Message>> {
+        let api = &self.0;
+        let peer = api.peer_ref(chat).await?;
+        let mut caption = Some(caption);
+        let mut medias = Vec::with_capacity(items.len());
+        for (i, (path, kind)) in items.iter().enumerate() {
+            let uploaded = api.client.upload_file(path).await?;
+            let m = InputMedia::new()
+                .caption(caption.take().unwrap_or_default())
+                .reply_to(if i == 0 { reply_to } else { None });
+            let m = match kind {
+                UploadKind::Photo { .. } => m.photo(uploaded),
+                _ => {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    match types::media_document(uploaded.raw, &name, kind) {
+                        Some(media) => m.media(media),
+                        None => {
+                            return Err(Error::Protocol("no album media for upload kind".into()));
+                        }
+                    }
+                }
+            };
+            medias.push(m);
+        }
+        let sent = api.client.send_album(peer, medias).await.map_err(map_err)?;
+        Ok(sent
+            .iter()
+            .flatten()
+            .filter_map(|m| api.convert(m))
+            .collect())
     }
 
     async fn edit_message(&self, chat: ChatId, id: MessageId, text: String) -> Result<()> {

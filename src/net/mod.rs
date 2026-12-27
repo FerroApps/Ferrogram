@@ -217,6 +217,25 @@ pub trait TelegramApi: Send + Sync {
         caption: String,
         reply_to: Option<MessageId>,
     ) -> Result<Message>;
+    /// Send photos and videos as one album (2-10 items, in order): the
+    /// caption and the reply go on the first item. The default sends them
+    /// one by one, which is what an album degrades to.
+    async fn send_album(
+        &self,
+        chat: ChatId,
+        items: Vec<(PathBuf, UploadKind)>,
+        caption: String,
+        reply_to: Option<MessageId>,
+    ) -> Result<Vec<Message>> {
+        let mut sent = Vec::with_capacity(items.len());
+        let mut caption = Some(caption);
+        for (i, (path, kind)) in items.into_iter().enumerate() {
+            let reply = if i == 0 { reply_to } else { None };
+            let text = caption.take().unwrap_or_default();
+            sent.push(self.send_file(chat, path, kind, text, reply).await?);
+        }
+        Ok(sent)
+    }
     async fn edit_message(&self, chat: ChatId, id: MessageId, text: String) -> Result<()>;
     async fn delete_messages(&self, chat: ChatId, ids: Vec<MessageId>) -> Result<()>;
     /// `None` removes our reaction.

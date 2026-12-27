@@ -55,6 +55,8 @@ pub enum Ui {
     Send,
     Attach,
     FilePicked(Option<PathBuf>),
+    /// The picker's multi-selection, in its order (empty = cancelled).
+    FilesPicked(Vec<PathBuf>),
     FileDropped(PathBuf),
     SendPendingFile,
     /// Ctrl+V: look for copied files or an image on the system clipboard
@@ -104,7 +106,9 @@ pub enum Ui {
     FolderSave,
     FolderEditorClose,
     CancelPendingFile,
-    /// Switch the pending file between its media kind and "send as file".
+    /// Take one file (by index) out of the preview.
+    RemovePendingFile(usize),
+    /// Switch the pending files between their media kind and "send as file".
     TogglePendingAsFile,
     ToggleEmoji,
     InsertEmoji(&'static str),

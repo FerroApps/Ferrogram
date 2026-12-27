@@ -60,6 +60,8 @@ pub struct Palette {
     pub check_out: Color,
     pub service_bg: Color,
     pub link: Color,
+    /// Links inside outgoing bubbles (`link` lacks contrast on `bubble_out`).
+    pub link_out: Color,
     pub selected_text: Color,
     pub reaction_in: Color,
     pub reaction_out: Color,
@@ -91,6 +93,7 @@ pub const NIGHT: Palette = Palette {
     check_out: rgb(0x64b5f6),
     service_bg: rgba(0x1e2c3a, 0.92),
     link: rgb(0x6ab3f3),
+    link_out: rgb(0xa5d4ff),
     selected_text: rgb(0xffffff),
     reaction_in: rgb(0x223448),
     reaction_out: rgb(0x386291),
@@ -122,6 +125,7 @@ pub const DAY: Palette = Palette {
     check_out: rgb(0x5dc452),
     service_bg: rgba(0x6a8296, 0.55),
     link: rgb(0x168acd),
+    link_out: rgb(0x168acd),
     selected_text: rgb(0xffffff),
     reaction_in: rgb(0xe8f3fc),
     reaction_out: rgb(0xd5f2c2),
@@ -242,6 +246,8 @@ impl FerroTheme {
 
 /// Dim layer behind modal cards.
 pub const SCRIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
+/// The photo viewer's backdrop.
+pub const VIEWER_SCRIM: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.88);
 
 // ---- calls (ui/call.rs)
 pub const CALL_PANEL_WIDTH: f32 = 340.0;
@@ -253,6 +259,7 @@ pub const CALL_BAR_HEIGHT: f32 = 38.0;
 pub const CALL_EMOJI: f32 = 26.0;
 pub const CALL_SIGNAL_BAR: f32 = 4.0;
 /// The call panel background (Telegram's call window is a deep blue).
+pub const CALL_RADIUS: f32 = 12.0;
 pub const CALL_BG: Color = rgb(0x1b2838);
 pub const CALL_BUTTON_BG: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.12);
 pub const CALL_BUTTON_ON: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.9);
@@ -285,7 +292,7 @@ pub fn call_card(p: Palette) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(CALL_BG)),
         border: Border {
-            radius: 12.0.into(),
+            radius: CALL_RADIUS.into(),
             width: POPUP_BORDER,
             color: p.border,
         },
@@ -387,6 +394,9 @@ pub fn bubble(
     }
 }
 
+/// The list of files waiting to be sent scrolls past this height.
+pub const PENDING_FILES_MAX_HEIGHT: f32 = 200.0;
+
 /// Corner radius of floating popups (menus, emoji panel, dialogs, toasts).
 pub const POPUP_RADIUS: f32 = 10.0;
 /// Width of the hairline border that separates a popup from what is under it.
@@ -422,8 +432,15 @@ pub const POLL_REMOVE_PADDING: f32 = 5.0;
 
 /// Largest photo in a bubble, and the shortest side it is grown to.
 pub const PHOTO_MAX_WIDTH: f32 = 360.0;
-pub const PHOTO_MAX_HEIGHT: f32 = 420.0;
+pub const PHOTO_MAX_HEIGHT: f32 = 360.0;
 pub const PHOTO_MIN_SIDE: f32 = 100.0;
+/// The time pill drawn over the corner of a photo without a caption.
+pub const PHOTO_META_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
+pub const PHOTO_META_TEXT: Color = Color::WHITE;
+pub const PHOTO_META_RADIUS: f32 = 10.0;
+pub const PHOTO_META_INSET: f32 = 6.0;
+/// Room around the sender's name above a photo without a caption.
+pub const PHOTO_NAME_PADDING: [u16; 2] = [2, 7];
 
 /// The box a `width` x `height` photo is drawn in: its own aspect ratio,
 /// as large as fits `PHOTO_MAX_WIDTH` x `PHOTO_MAX_HEIGHT`, never a side
@@ -484,22 +501,15 @@ pub fn popup_divider(p: Palette) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// A chat list row. Its hover highlight is not painted here: the row sits in
+/// a `motion::hover`, which fades it in and out behind the (transparent) row.
 pub fn chat_row(p: Palette, selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, status| {
-        let bg = if selected {
-            p.bg_selected
-        } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-            p.bg_hover
-        } else {
-            p.bg_sidebar
-        };
-        button::Style {
-            background: Some(Background::Color(bg)),
-            text_color: p.text_primary,
-            border: Border::default(),
-            shadow: Shadow::default(),
-            snap: true,
-        }
+    move |_, _| button::Style {
+        background: selected.then_some(Background::Color(p.bg_selected)),
+        text_color: p.text_primary,
+        border: Border::default(),
+        shadow: Shadow::default(),
+        snap: true,
     }
 }
 
@@ -648,11 +658,34 @@ pub fn input(
             icon: p.text_muted,
             placeholder: p.text_muted,
             value: p.text_primary,
-            selection: Color {
-                a: 0.45,
-                ..p.accent
-            },
+            selection: text_selection(p),
         }
+    }
+}
+
+/// Background of selected text (text inputs and message bubbles).
+pub fn text_selection(p: Palette) -> Color {
+    Color {
+        a: 0.45,
+        ..p.accent
+    }
+}
+
+/// Selected text inside a message bubble: the accent tint vanishes on the
+/// outgoing (accent-coloured) bubble, so that one gets a light veil.
+/// Link colour inside a message bubble.
+pub fn message_link(p: Palette, outgoing: bool) -> Color {
+    if outgoing { p.link_out } else { p.link }
+}
+
+pub fn bubble_selection(p: Palette, outgoing: bool) -> Color {
+    if outgoing {
+        Color {
+            a: 0.28,
+            ..Color::WHITE
+        }
+    } else {
+        text_selection(p)
     }
 }
 

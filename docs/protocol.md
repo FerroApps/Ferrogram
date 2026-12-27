@@ -92,9 +92,17 @@ frame sync.
 
 WebM/Matroska stay files: Telegram's clients only play MP4/QuickTime inline.
 The attach bar offers "Send as file instead" for any media kind
-(`Ui::TogglePendingAsFile`). The raw `InputMedia` is built in
+(`Ui::TogglePendingAsFile`, one switch for every pending file). The raw `InputMedia` is built in
 `net::types::media_document`; the optimistic bubble of a photo is a photo
 placeholder of the right shape.
+
+Several files (multi-select in the chooser, a multi-file drop or paste; at most
+`app::attach::MAX_PENDING`) wait in the same bar and are sent in order by
+`App::send_files`: runs of consecutive photos and videos go as albums of up to
+10 (`TelegramApi::send_album` → grammers `send_album`, `messages.sendMultiMedia`),
+every other file (GIFs, audio, "send as file") as its own message
+(`app::attach::batches`). The caption and the reply go on the first file only;
+each file keeps its own optimistic bubble and `Done::Sent`.
 
 ## Round 2 features
 

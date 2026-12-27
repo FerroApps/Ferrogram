@@ -549,16 +549,13 @@ fn media_files_go_as_media_with_a_send_as_file_switch() {
             kind: video,
         }),
     }));
-    let f = app.pending_file.clone().unwrap();
+    let f = app.pending_files[0].clone();
     assert_eq!((f.kind, f.detected), (video, video));
     // "Send as file" and back.
     let _ = app.update(Message::Ui(Ui::TogglePendingAsFile));
-    assert_eq!(
-        app.pending_file.as_ref().unwrap().kind,
-        UploadKind::Document
-    );
+    assert_eq!(app.pending_files[0].kind, UploadKind::Document);
     let _ = app.update(Message::Ui(Ui::TogglePendingAsFile));
-    assert_eq!(app.pending_file.as_ref().unwrap().kind, video);
+    assert_eq!(app.pending_files[0].kind, video);
     let _ = app.update(Message::Ui(Ui::CancelPendingFile));
 
     // A photo's optimistic bubble is a photo of the right shape, not a file.
@@ -605,7 +602,7 @@ fn dropped_files_need_confirmation_and_folders_are_rejected() {
             kind: UploadKind::Document,
         }),
     }));
-    assert!(app.pending_file.is_none());
+    assert!(app.pending_files.is_empty());
     assert!(app.toast.as_deref().unwrap().contains("Folders"));
     let _ = app.update(Message::Done(Done::FileStat {
         path: "/tmp/cat.jpg".into(),
@@ -618,11 +615,11 @@ fn dropped_files_need_confirmation_and_folders_are_rejected() {
             },
         }),
     }));
-    let f = app.pending_file.clone().unwrap();
+    let f = app.pending_files[0].clone();
     assert_eq!((f.name.as_str(), f.size), ("cat.jpg", 1234));
     let before = app.conversation.as_ref().unwrap().messages().len();
     let _ = app.update(Message::Ui(Ui::Escape));
-    assert!(app.pending_file.is_none(), "Esc cancels the preview");
+    assert!(app.pending_files.is_empty(), "Esc cancels the preview");
     assert_eq!(app.conversation.as_ref().unwrap().messages().len(), before);
     let _ = app.update(Message::Done(Done::FileStat {
         path: "/tmp/cat.jpg".into(),
@@ -636,7 +633,7 @@ fn dropped_files_need_confirmation_and_folders_are_rejected() {
         }),
     }));
     let _ = app.update(Message::Ui(Ui::SendPendingFile));
-    assert!(app.pending_file.is_none());
+    assert!(app.pending_files.is_empty());
     assert_eq!(
         app.conversation.as_ref().unwrap().messages().len(),
         before + 1
@@ -1498,7 +1495,7 @@ fn pasted_image_gets_the_attach_preview_and_caption_flow() {
             kind: upload::classify(&path),
         }),
     }));
-    let f = app.pending_file.clone().expect("preview shown");
+    let f = app.pending_files.first().cloned().expect("preview shown");
     assert!(f.temp, "pasted images are temporary files");
     assert_eq!(
         f.kind,
@@ -1512,7 +1509,7 @@ fn pasted_image_gets_the_attach_preview_and_caption_flow() {
     // Caption flow: the composer text becomes the caption.
     let _ = app.update(Message::Ui(Ui::ComposerChanged("look at this".into())));
     let _ = app.update(Message::Ui(Ui::SendPendingFile));
-    assert!(app.pending_file.is_none());
+    assert!(app.pending_files.is_empty());
     assert!(app.composer.is_empty());
     let last = app
         .conversation
@@ -1535,9 +1532,9 @@ fn pasted_image_gets_the_attach_preview_and_caption_flow() {
             kind: upload::classify(&path2),
         }),
     }));
-    assert!(app.pending_file.is_some());
+    assert!(!app.pending_files.is_empty());
     let _ = app.update(Message::Ui(Ui::Escape));
-    assert!(app.pending_file.is_none());
+    assert!(app.pending_files.is_empty());
     assert!(wait_until_gone(&path2), "temp image removed on cancel");
 }
 
@@ -1556,10 +1553,7 @@ fn pasting_a_copied_file_removes_the_path_text_the_field_inserted() {
         "/tmp/dog.jpg".into(),
     ]))));
     assert_eq!(app.composer, "hi ");
-    assert!(
-        app.toast.as_deref().unwrap().contains("first"),
-        "extra files are reported"
-    );
+    assert!(app.toast.is_none(), "every copied file is attached");
 }
 
 #[test]
@@ -1568,13 +1562,13 @@ fn pasting_plain_text_or_without_a_chat_changes_nothing() {
     let mut app = signed_in_app();
     // No chat open: nothing to attach to.
     let _ = app.update(Message::Done(Done::Pasted(Clip::Image(vec![1, 2, 3]))));
-    assert!(app.pending_file.is_none());
+    assert!(app.pending_files.is_empty());
     let _ = app.update(Message::Ui(Ui::SelectChat(ALICE)));
     let _ = app.update(Message::Ui(Ui::ComposerChanged("keep".into())));
     let _ = app.update(Message::Ui(Ui::TextPasted("keep".into())));
     let _ = app.update(Message::Done(Done::Pasted(Clip::Nothing)));
     assert_eq!(app.composer, "keep", "text paste stays with the text field");
-    assert!(app.pending_file.is_none());
+    assert!(app.pending_files.is_empty());
 }
 
 #[test]
@@ -2217,4 +2211,95 @@ async fn fake_backend_serves_shared_media_info_and_mute() {
         }) if settings.mute_until == Some(ferrogram::model::MUTE_FOREVER)
     ));
     assert!(fake.calls().contains(&"mute".to_owned()));
+}
+
+fn photo_stat(path: &str) -> Message {
+    Message::Done(Done::FileStat {
+        path: path.into(),
+        result: Ok(FileProbe {
+            size: 100,
+            is_dir: false,
+            kind: UploadKind::Photo {
+                width: 64,
+                height: 48,
+            },
+        }),
+    })
+}
+
+#[test]
+fn several_files_queue_in_order_and_send_with_one_caption() {
+    let mut app = signed_in_app();
+    let _ = app.update(Message::Ui(Ui::SelectChat(ALICE)));
+    for p in ["/tmp/a.jpg", "/tmp/b.jpg", "/tmp/a.jpg", "/tmp/c.jpg"] {
+        let _ = app.update(photo_stat(p));
+    }
+    let names: Vec<_> = app.pending_files.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["a.jpg", "b.jpg", "c.jpg"],
+        "added in order, no duplicates"
+    );
+
+    let _ = app.update(Message::Ui(Ui::RemovePendingFile(1)));
+    let _ = app.update(Message::Ui(Ui::RemovePendingFile(9)));
+    assert_eq!(app.pending_files.len(), 2);
+
+    // One switch sends every media file as a plain file, and back.
+    let _ = app.update(Message::Ui(Ui::TogglePendingAsFile));
+    assert!(app.pending_files.iter().all(|f| !f.kind.is_media()));
+    let _ = app.update(Message::Ui(Ui::TogglePendingAsFile));
+    assert!(app.pending_files.iter().all(|f| f.kind.is_media()));
+
+    let before = app.conversation.as_ref().unwrap().messages().len();
+    let _ = app.update(Message::Ui(Ui::ComposerChanged("trip".into())));
+    let _ = app.update(Message::Ui(Ui::Send));
+    assert!(app.pending_files.is_empty());
+    let msgs = app.conversation.as_ref().unwrap().messages();
+    let sent: Vec<_> = msgs[before..].iter().collect();
+    assert_eq!(sent.len(), 2, "one bubble per file");
+    assert_eq!(sent[0].text, "trip", "the caption goes on the first file");
+    assert!(sent[1].text.is_empty());
+    assert!(sent.iter().all(|m| m.state == SendState::Sending));
+}
+
+#[test]
+fn the_preview_refuses_files_past_the_limit() {
+    use ferrogram::app::attach::MAX_PENDING;
+    let mut app = signed_in_app();
+    let _ = app.update(Message::Ui(Ui::SelectChat(ALICE)));
+    for i in 0..=MAX_PENDING {
+        let _ = app.update(photo_stat(&format!("/tmp/{i}.jpg")));
+    }
+    assert_eq!(app.pending_files.len(), MAX_PENDING);
+    assert!(app.toast.is_some());
+}
+
+#[tokio::test]
+async fn an_album_falls_back_to_one_message_per_file_in_order() {
+    let api = FakeTelegram::new(FakeOptions {
+        logged_in: true,
+        ..Default::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let photo = UploadKind::Photo {
+        width: 1,
+        height: 1,
+    };
+    let items: Vec<_> = ["one.jpg", "two.jpg", "three.jpg"]
+        .iter()
+        .map(|n| {
+            let p = dir.path().join(n);
+            std::fs::write(&p, b"x").unwrap();
+            (p, photo)
+        })
+        .collect();
+    let sent = api
+        .send_album(ALICE, items, "caption".into(), None)
+        .await
+        .unwrap();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[0].text, "caption");
+    assert!(sent[1..].iter().all(|m| m.text.is_empty()));
+    assert!(sent.windows(2).all(|w| w[0].id < w[1].id), "kept in order");
 }

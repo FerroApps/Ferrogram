@@ -76,8 +76,9 @@ if set). Release builds ship with Ferrogram's own Telegram API credentials;
 * Drafts per chat, synced with your other devices.
 * The chat list loads more chats as you scroll.
 * Global search across all chats (server side), jumping to the hit.
-* Attachments (from the file chooser or drag & drop) show a preview bar and
-  are only sent after you confirm.
+* Attachments (from the file chooser, drag & drop or paste; several at once)
+  show a preview bar and are only sent after you confirm; photos and videos
+  picked together go as an album.
 * Search: chats, cached messages and server-side results in the sidebar;
   in-chat search from the header (as you type, up/down through the hits,
   "From" filter in groups).
@@ -219,7 +220,7 @@ ICED_BACKEND=tiny-skia xvfb-run -a -s "-screen 0 1280x800x24" \
   ./target/debug/ferrogram --mock --screenshot chats docs/screenshots/chats.png
 ```
 
-Screens: `login-phone`, `login-code`, `login-password`, `chats`, `search`,
+Screens: `login-phone`, `login-code`, `login-password`, `chats`, `photos`, `search`,
 `reply`, `emoji`, `media`, `settings`, `header-menu`, `header-mute`,
 `header-confirm`, `select`, `search-from`.
 

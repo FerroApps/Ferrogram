@@ -124,7 +124,7 @@ pub fn manager(app: &App) -> Element<'_, Message> {
     .width(460)
     .max_height(620)
     .style(theme::popup(p));
-    modal(card, Message::Ui(Ui::CloseFolders))
+    modal(card, p.bg_elevated, Message::Ui(Ui::CloseFolders))
 }
 
 fn flag_row<'a>(
@@ -290,7 +290,11 @@ pub fn editor(app: &App) -> Option<Element<'_, Message>> {
     .width(480)
     .max_height(700)
     .style(theme::popup(p));
-    Some(modal(card, Message::Ui(Ui::FolderEditorClose)))
+    Some(modal(
+        card,
+        p.bg_elevated,
+        Message::Ui(Ui::FolderEditorClose),
+    ))
 }
 
 /// Pick chats for one list: search box and every loaded chat with a check.
@@ -352,5 +356,5 @@ fn picker<'a>(app: &'a App, ed: &'a FolderEditor, which: Picker) -> Element<'a, 
     .padding(20)
     .width(480)
     .style(theme::popup(p));
-    modal(card, Message::Ui(Ui::FolderPick(None)))
+    modal(card, p.bg_elevated, Message::Ui(Ui::FolderPick(None)))
 }

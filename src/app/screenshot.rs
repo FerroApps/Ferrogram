@@ -7,7 +7,7 @@ use iced::{Task, window};
 
 use super::{Done, Message, Ui};
 use crate::config::{Config, ScreenshotTarget};
-use crate::mock::{ALICE, CODE_2FA, RUST_GROUP};
+use crate::mock::{ALICE, CODE_2FA, HIKING, RUST_GROUP};
 use crate::model::TypingAction;
 use crate::net::Event;
 
@@ -67,6 +67,7 @@ pub fn script(config: &Config) -> Task<Message> {
             ),
             (900, ui(Ui::ComposerChanged(String::new()))),
         ],
+        ScreenshotTarget::Photos => vec![(400, ui(Ui::SelectChat(HIKING)))],
         ScreenshotTarget::Search => vec![
             (400, ui(Ui::SelectChat(ALICE))),
             (900, ui(Ui::SidebarSearch("hik".into()))),
@@ -169,6 +170,38 @@ pub fn script(config: &Config) -> Task<Message> {
             (400, ui(Ui::SelectChat(ALICE))),
             (900, update_found()),
         ],
+        ScreenshotTarget::AttachFiles => {
+            use crate::net::{UploadKind, VideoInfo};
+            let stat = |path: &str, size: u64, kind: UploadKind| {
+                Message::Done(Done::FileStat {
+                    path: path.into(),
+                    result: Ok(super::FileProbe {
+                        size,
+                        is_dir: false,
+                        kind,
+                    }),
+                })
+            };
+            let photo = UploadKind::Photo {
+                width: 1600,
+                height: 1200,
+            };
+            let video = UploadKind::Video(VideoInfo {
+                mime: "video/mp4",
+                duration_ms: 12_000,
+                width: 1280,
+                height: 720,
+                streaming: true,
+            });
+            vec![
+                (400, ui(Ui::SelectChat(ALICE))),
+                (900, stat("/tmp/beach.jpg", 2_400_000, photo)),
+                (910, stat("/tmp/sunset.jpg", 1_900_000, photo)),
+                (920, stat("/tmp/waves.mp4", 14_600_000, video)),
+                (930, stat("/tmp/tickets.pdf", 380_000, UploadKind::Document)),
+                (950, ui(Ui::ComposerChanged("Holiday pictures".into()))),
+            ]
+        }
         ScreenshotTarget::UpdateSettings => vec![
             (400, ui(Ui::SelectChat(ALICE))),
             (900, update_found()),

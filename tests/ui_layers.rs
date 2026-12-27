@@ -171,3 +171,124 @@ fn confirm_dialog_backdrop_hides_the_cursor() {
     assert!(app.confirm.is_some());
     assert_ne!(interaction_at(&app, ROW), mouse::Interaction::Pointer);
 }
+
+/// Remembers what the widgets copied.
+#[derive(Default)]
+struct RecordingClipboard(Option<String>);
+
+impl clipboard::Clipboard for RecordingClipboard {
+    fn read(&self, _kind: clipboard::Kind) -> Option<String> {
+        self.0.clone()
+    }
+
+    fn write(&mut self, _kind: clipboard::Kind, contents: String) {
+        self.0 = Some(contents);
+    }
+}
+
+/// The leftmost point of the lowest message line that shows the text
+/// cursor (selectable message text), scanning the history column with one
+/// laid-out view.
+fn last_text_line(app: &App) -> Point {
+    let mut renderer = renderer();
+    let mut ui = UserInterface::build(
+        ferrogram::ui::view(app),
+        WINDOW,
+        Cache::default(),
+        &mut renderer,
+    );
+    let mut messages: Vec<Message> = Vec::new();
+    let mut y = WINDOW.height - 70.0;
+    while y > 100.0 {
+        let mut x = 350.0;
+        while x < 900.0 {
+            let at = Point::new(x, y);
+            let (state, _) = ui.update(
+                &[iced::Event::Mouse(mouse::Event::CursorMoved {
+                    position: at,
+                })],
+                mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            if let State::Updated {
+                mouse_interaction: mouse::Interaction::Text,
+                ..
+            } = state
+            {
+                return at;
+            }
+            x += 3.0;
+        }
+        y -= 5.0;
+    }
+    panic!("no selectable message text on screen");
+}
+
+#[test]
+fn dragging_over_a_message_selects_text_that_ctrl_c_copies() {
+    use iced::keyboard::{self, Key, Modifiers, key};
+    let mut app = signed_in_app();
+    open_chat(&mut app, mock::ALICE);
+    let _ = app.update(Message::Done(Done::NetHistory {
+        chat: mock::ALICE,
+        before: None,
+        result: Ok(mock::mock_history(mock::ALICE)),
+    }));
+    let start = last_text_line(&app);
+    let end = Point::new(start.x + 600.0, start.y);
+
+    let mut renderer = renderer();
+    let mut ui = UserInterface::build(
+        ferrogram::ui::view(&app),
+        WINDOW,
+        Cache::default(),
+        &mut renderer,
+    );
+    let mut clip = RecordingClipboard::default();
+    let mut messages: Vec<Message> = Vec::new();
+    let steps = [
+        (
+            start,
+            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        ),
+        (
+            end,
+            iced::Event::Mouse(mouse::Event::CursorMoved { position: end }),
+        ),
+        (
+            end,
+            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ),
+        (
+            end,
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Character("c".into()),
+                modified_key: Key::Character("c".into()),
+                physical_key: key::Physical::Code(key::Code::KeyC),
+                location: keyboard::Location::Standard,
+                modifiers: Modifiers::CTRL,
+                text: None,
+                repeat: false,
+            }),
+        ),
+    ];
+    for (at, event) in steps {
+        let _ = ui.update(
+            &[event],
+            mouse::Cursor::Available(at),
+            &mut renderer,
+            &mut clip,
+            &mut messages,
+        );
+    }
+    let copied = clip.0.expect("Ctrl+C copied nothing");
+    assert!(!copied.is_empty());
+    assert!(
+        mock::mock_history(mock::ALICE)
+            .last()
+            .is_some_and(|m| m.text.starts_with(&copied)),
+        "copied text is not the start of the last message: {copied:?}"
+    );
+}
